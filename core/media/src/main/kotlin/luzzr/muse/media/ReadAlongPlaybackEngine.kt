@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.ContextCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -34,16 +37,25 @@ import kotlinx.coroutines.launch
 @Singleton
 class ReadAlongPlaybackEngine @Inject constructor(
     @ApplicationContext context: Context,
-    private val usageRepository: MediaUsageRepository
+    private val usageRepository: MediaUsageRepository,
+    private val activeAudioCoordinator: ActiveAudioCoordinator
 ) : ReadAlongAudioSource {
+    constructor(
+        context: Context,
+        usageRepository: MediaUsageRepository
+    ) : this(context, usageRepository, ActiveAudioCoordinator())
+
     private val appContext = context.applicationContext
-    private val player = ExoPlayer.Builder(appContext).build()
+    private var playerInstance: ExoPlayer? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(ReadAlongPlaybackState())
     override val state: StateFlow<ReadAlongPlaybackState> = _state.asStateFlow()
     private var ticker: Job? = null
     private var currentBookId: String? = null
     private var currentChapterId: String? = null
+    private var currentBookTitle: String = ""
+    private var currentChapterTitle: String = ""
+    private var currentCoverPath: String? = null
     private var currentSentenceUnits: List<ReadAlongUnit> = emptyList()
     private var currentSentenceStartMs: Long = 0L
     private var currentSentenceEndMs: Long = 0L
@@ -51,24 +63,67 @@ class ReadAlongPlaybackEngine @Inject constructor(
     private var usageStarted = false
     private var completedChapterId: String? = null
     private var audioSource: AudioSource = AudioSource.None
+    private var pendingSpeed: Float = 1f
 
     private sealed interface AudioSource {
         data object None : AudioSource
         data class File(val path: String) : AudioSource
     }
 
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+                activeAudioCoordinator.onChannelPlayRequested(ActiveAudioChannel.READ_ALONG)
+                startTicker()
+            } else {
+                stopTicker()
+                activeAudioCoordinator.onChannelPaused(ActiveAudioChannel.READ_ALONG)
+            }
+            publish()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) = publish()
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = publish()
+    }
+
     init {
-        player.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) = publish()
-            override fun onPlaybackStateChanged(playbackState: Int) = publish()
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = publish()
-        })
+        activeAudioCoordinator.registerReadAlongPauseHandler {
+            scope.launch { pause() }
+        }
+    }
+
+    internal fun getOrCreatePlayer(): ExoPlayer {
+        playerInstance?.let { return it }
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+            .build()
+        return ExoPlayer.Builder(appContext)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+            .also { created ->
+                created.playbackParameters = PlaybackParameters(pendingSpeed)
+                created.addListener(playerListener)
+                playerInstance = created
+            }
+    }
+
+    private fun startTicker() {
+        if (ticker?.isActive == true) return
         ticker = scope.launch {
-            while (isActive) {
+            while (isActive && playerInstance?.isPlaying == true) {
                 publish()
-                delay(if (player.isPlaying) 80L else 300L)
+                delay(80L)
             }
         }
+    }
+
+    private fun stopTicker() {
+        ticker?.cancel()
+        ticker = null
     }
 
     override fun load(
@@ -79,27 +134,41 @@ class ReadAlongPlaybackEngine @Inject constructor(
         sentenceEndMs: Long,
         audioFile: String?,
         initialPositionMs: Long,
-        autoPlay: Boolean
+        autoPlay: Boolean,
+        bookTitle: String,
+        chapterTitle: String,
+        coverPath: String?
     ) {
         flushUsage()
         usageTracker.reset()
         usageStarted = false
         currentBookId = bookId
         currentChapterId = chapterId
+        currentBookTitle = bookTitle
+        currentChapterTitle = chapterTitle
+        currentCoverPath = coverPath
         currentSentenceUnits = units
         currentSentenceStartMs = sentenceStartMs
         currentSentenceEndMs = sentenceEndMs
-        // Fix ④: use the chapter's actual audio file path from the repository (not a hard-coded one)
         val path = audioFile?.takeIf { it.isNotBlank() && File(it).isFile }
         if (path == null) {
             flushUsage()
             audioSource = AudioSource.None
-            player.stop()
+            stopTicker()
+            playerInstance?.stop()
             stopService()
-            _state.value = ReadAlongPlaybackState(currentChapterId = chapterId)
+            _state.value = ReadAlongPlaybackState(
+                bookId = bookId,
+                currentChapterId = chapterId,
+                bookTitle = bookTitle,
+                chapterTitle = chapterTitle,
+                coverPath = coverPath,
+                speed = pendingSpeed
+            )
             return
         }
         audioSource = AudioSource.File(path)
+        val player = getOrCreatePlayer()
         val requestedUri = Uri.fromFile(File(path))
         val currentUri = player.currentMediaItem?.localConfiguration?.uri?.toString()
         val shouldReplace = currentUri != requestedUri.toString()
@@ -109,10 +178,25 @@ class ReadAlongPlaybackEngine @Inject constructor(
             isIdle = player.playbackState == Player.STATE_IDLE
         )
         if (shouldReplace) {
+            val metadata = MediaMetadata.Builder()
+                .setTitle(chapterTitle.ifBlank { bookTitle.ifBlank { chapterId } })
+                .setDisplayTitle(chapterTitle.ifBlank { bookTitle.ifBlank { chapterId } })
+                .setArtist(bookTitle)
+                .setAlbumTitle(bookTitle)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
+                .setIsPlayable(true)
+                .setIsBrowsable(false)
+                .apply {
+                    coverPath
+                        ?.takeIf { it.isNotBlank() && File(it).isFile }
+                        ?.let { setArtworkUri(Uri.fromFile(File(it))) }
+                }
+                .build()
             player.setMediaItem(
                 MediaItem.Builder()
                     .setMediaId(chapterId)
                     .setUri(requestedUri)
+                    .setMediaMetadata(metadata)
                     .build()
             )
         }
@@ -120,31 +204,46 @@ class ReadAlongPlaybackEngine @Inject constructor(
             player.prepare()
         }
         player.seekTo(initialPositionMs.coerceAtLeast(0L))
+        if (autoPlay) {
+            activeAudioCoordinator.onChannelPlayRequested(ActiveAudioChannel.READ_ALONG)
+            startService(bookTitle, chapterTitle)
+        }
         player.playWhenReady = autoPlay
-        if (autoPlay) startService(bookId, chapterId)
         publish()
     }
 
     override fun seekTo(positionMs: Long) {
         flushUsage()
-        player.seekTo(positionMs.coerceAtLeast(0L))
+        playerInstance?.seekTo(positionMs.coerceAtLeast(0L))
         publish()
     }
 
     override fun setRate(rate: Float) {
-        player.playbackParameters = PlaybackParameters(rate.coerceIn(0.5f, 3f))
+        pendingSpeed = rate.coerceIn(0.5f, 3f)
+        playerInstance?.playbackParameters = PlaybackParameters(pendingSpeed)
         publish()
     }
 
     override fun togglePlay() {
+        val player = playerInstance ?: return
         if (player.isPlaying) {
-            player.pause()
-            stopService()
+            pause()
         } else if (player.currentMediaItem != null) {
+            activeAudioCoordinator.onChannelPlayRequested(ActiveAudioChannel.READ_ALONG)
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
-            startService(currentBookId, currentChapterId)
+            startService(currentBookTitle, currentChapterTitle)
             player.play()
+            publish()
         }
+    }
+
+    override fun pause() {
+        val player = playerInstance ?: return
+        if (player.isPlaying || player.playWhenReady) {
+            player.pause()
+        }
+        stopTicker()
+        activeAudioCoordinator.onChannelPaused(ActiveAudioChannel.READ_ALONG)
         publish()
     }
 
@@ -152,18 +251,29 @@ class ReadAlongPlaybackEngine @Inject constructor(
         flushUsage()
         usageTracker.reset()
         usageStarted = false
-        player.stop()
+        stopTicker()
+        playerInstance?.stop()
+        playerInstance?.clearMediaItems()
+        currentBookId = null
         currentChapterId = null
+        currentBookTitle = ""
+        currentChapterTitle = ""
+        currentCoverPath = null
+        completedChapterId = null
+        audioSource = AudioSource.None
+        activeAudioCoordinator.onChannelStopped(ActiveAudioChannel.READ_ALONG)
         stopService()
         publish()
     }
 
     override fun unitIndexAt(positionMs: Long, units: List<ReadAlongUnit>): Int = readAlongActiveUnitIndex(units, positionMs)
 
-    private fun startService(bookId: String?, chapterId: String?) {
-        val title = chapterId?.let { "$bookId / $it" } ?: bookId ?: "同步阅读"
+    private fun startService(bookTitle: String?, chapterTitle: String?) {
+        val title = bookTitle?.takeIf { it.isNotBlank() }
+            ?: appContext.getString(R.string.readalong_default_title)
         val intent = Intent(appContext, ReadAlongPlaybackService::class.java)
             .putExtra(ReadAlongPlaybackService.EXTRA_TITLE, title)
+            .putExtra(ReadAlongPlaybackService.EXTRA_SUBTITLE, chapterTitle.orEmpty())
         ContextCompat.startForegroundService(appContext, intent)
     }
 
@@ -172,7 +282,8 @@ class ReadAlongPlaybackEngine @Inject constructor(
     }
 
     private fun publish() {
-        val isPlaying = player.isPlaying
+        val player = playerInstance
+        val isPlaying = player?.isPlaying == true
         if (isPlaying && usageTracker.start()) {
             usageStarted = true
             currentBookId?.let { bookId ->
@@ -180,26 +291,31 @@ class ReadAlongPlaybackEngine @Inject constructor(
             }
         } else if (isPlaying) {
             flushUsageBatch()
-        } else if (!isPlaying) {
+        } else {
             flushUsage()
         }
-        val duration = player.duration.takeIf { it >= 0L } ?: 0L
+        val duration = player?.duration?.takeIf { it >= 0L } ?: 0L
+        val playbackState = player?.playbackState ?: Player.STATE_IDLE
         _state.value = ReadAlongPlaybackState(
+            bookId = currentBookId,
             currentChapterId = currentChapterId,
+            bookTitle = currentBookTitle,
+            chapterTitle = currentChapterTitle,
+            coverPath = currentCoverPath,
             isPlaying = isPlaying,
-            isEnded = player.playbackState == Player.STATE_ENDED,
-            positionMs = player.currentPosition.coerceAtLeast(0L),
+            isEnded = playbackState == Player.STATE_ENDED,
+            positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: 0L,
             durationMs = duration,
-            speed = player.playbackParameters.speed
+            speed = player?.playbackParameters?.speed ?: pendingSpeed
         )
-        if (player.playbackState == Player.STATE_ENDED && completedChapterId != currentChapterId) {
+        if (playbackState == Player.STATE_ENDED && completedChapterId != currentChapterId) {
             completedChapterId = currentChapterId
             currentBookId?.let { bookId ->
                 scope.launch { usageRepository.recordCompletion(MediaUsageType.AUDIOBOOK, bookId) }
             }
             usageStarted = false
             usageTracker.reset()
-        } else if (player.playbackState != Player.STATE_ENDED) {
+        } else if (playbackState != Player.STATE_ENDED) {
             completedChapterId = null
         }
     }
@@ -227,5 +343,9 @@ data class ReadAlongPlaybackState(
     val isEnded: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val speed: Float = 1f
+    val speed: Float = 1f,
+    val bookId: String? = null,
+    val bookTitle: String = "",
+    val chapterTitle: String = "",
+    val coverPath: String? = null
 )

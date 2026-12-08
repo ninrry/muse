@@ -14,6 +14,10 @@
     <string name="settings_theme_dialog_title">选择主题模式</string>
     <string name="settings_cancel">取消</string>
     <string name="settings_permissions">权限检测</string>
+    <string name="settings_permissions_all_ready">全部权限已就绪</string>
+    <string name="settings_permissions_missing_count">%d 项权限待授权</string>
+    <string name="settings_permissions_expand">展开权限详情</string>
+    <string name="settings_permissions_collapse">收起权限详情</string>
     <string name="settings_permissions_description">修改音乐文件标签需要同时获得音乐读取权限和所有文件访问权限。授权后返回此页面会自动重新检测。</string>
     <string name="settings_audio_permission">音乐与音频</string>
     <string name="settings_audio_permission_description">用于扫描、读取和分享设备中的歌曲</string>

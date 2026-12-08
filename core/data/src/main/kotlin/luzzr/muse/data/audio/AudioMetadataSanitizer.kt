@@ -1,5 +1,9 @@
 package luzzr.muse.data.audio
 
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.util.Locale
 
 /**
@@ -19,6 +23,8 @@ object AudioMetadataSanitizer {
         val album: String
     )
 
+    private val GB18030_CHARSET: Charset = Charset.forName("GB18030")
+
     private val NOISE_PATTERNS = listOf(
         Regex("\\[(1080[pP]|720[pP]|4[kK]|HD|HQ|MV|FLAC|APE|WAV|320[kK]|Hi-Res|DSD|DFF|DSF)[^\\]]*\\]", RegexOption.IGNORE_CASE),
         Regex("【(1080[pP]|720[pP]|4[kK]|HD|HQ|MV|无损|高音质|官方|原版|首发)[^】]*】", RegexOption.IGNORE_CASE),
@@ -29,7 +35,22 @@ object AudioMetadataSanitizer {
         Regex("\\[(mqms2|kg_hash|kw_hash)[^\\]]*\\]", RegexOption.IGNORE_CASE)
     )
 
-    private val TRACK_NUMBER_PREFIX_REGEX = Regex("^\\d{1,3}[.\\-\\s_]+\\s*")
+    private val AUDIO_EXTENSION_REGEX =
+        Regex("\\.(mp3|flac|ogg|oga|opus|m4a|m4b|alac|wav|aac|ape|dsf|dff|wma)$", RegexOption.IGNORE_CASE)
+
+    private val TRACK_NUMBER_PREFIX_REGEX =
+        Regex("^(?:\\d{1,3}\\s*[.\\-_]+\\s+|\\d{1,3}[._]\\s*|0\\d{1,2}\\s+)")
+
+    private val SPACED_SEPARATOR_REGEX = Regex("\\s+[-–—·/]\\s+|\\s*[—–·]\\s*")
+    private val UNDERSCORE_SEPARATOR_REGEX = Regex("\\s*_\\s*")
+    private val HYPHEN_SPLIT_REGEX = Regex("\\s*-\\s*")
+    private val CJK_HYPHEN_REGEX = Regex(
+        "([\\u4E00-\\u9FA5\\u3040-\\u30FF\\uAC00-\\uD7AF])" +
+            "\\s*-\\s*" +
+            "([\\u4E00-\\u9FA5\\u3040-\\u30FF\\uAC00-\\uD7AF])"
+    )
+    private val SINGLE_SPACE_HYPHEN_REGEX = Regex("\\s+-[^\\s]|[^\\s]-\\s+")
+    private val MATCH_NORMALIZE_REGEX = Regex("[\\s._\\-–—·]")
 
     private val UNKNOWN_ARTIST_MARKERS = setOf(
         "<unknown>", "unknown", "unknown artist", "未知艺术家", "未知歌手",
@@ -71,30 +92,25 @@ object AudioMetadataSanitizer {
 
     private val KNOWN_ARTISTS_NORMALIZED = KNOWN_ARTISTS.associateBy { normalizeForMatching(it) }
 
-    fun sanitize(
-        rawTitle: String?,
-        rawArtist: String?,
-        rawAlbum: String? = null,
-        fallbackFileName: String? = null
-    ): SanitizedMetadata {
+    fun sanitize(rawTitle: String?, rawArtist: String?, rawAlbum: String? = null, fallbackFileName: String? = null): SanitizedMetadata {
         var title = rawTitle?.trim().orEmpty()
         if (title.isBlank() && !fallbackFileName.isNullOrBlank()) {
             title = fallbackFileName.substringBeforeLast('.').trim()
         }
 
         var artist = rawArtist?.trim().orEmpty()
-        val album = rawAlbum?.trim().orEmpty().let {
-            if (isUnknownAlbum(it)) "Unknown Album" else it
-        }
+        var album = rawAlbum?.trim().orEmpty()
 
         val isArtistUnknown = isUnknownArtist(artist)
 
         // 0. Auto-recover GBK/GB18030 Mojibake if present
         title = fixMojibake(title)
         artist = fixMojibake(artist)
+        album = fixMojibake(album)
+        val normalizedAlbum = if (isUnknownAlbum(album)) "Unknown Album" else album
 
         // 1. Strip file extension if leaked into title
-        title = title.replace(Regex("\\.(mp3|flac|ogg|oga|opus|m4a|m4b|alac|wav|aac|ape|dsf|dff|wma)$", RegexOption.IGNORE_CASE), "")
+        title = title.replace(AUDIO_EXTENSION_REGEX, "")
 
         // 2. Strip noise patterns
         for (pattern in NOISE_PATTERNS) {
@@ -182,7 +198,7 @@ object AudioMetadataSanitizer {
         return SanitizedMetadata(
             title = title,
             artist = artist,
-            album = album.ifBlank { "Unknown Album" }
+            album = normalizedAlbum.ifBlank { "Unknown Album" }
         )
     }
 
@@ -194,7 +210,7 @@ object AudioMetadataSanitizer {
         if (input.isBlank()) return emptyList()
 
         // 1. Spaced separators: " - ", " – ", " — ", " · ", " / "
-        val spacedSplit = input.split(Regex("\\s+[-–—·/]\\s+|\\s*[—–·]\\s*")).map { it.trim() }.filter { it.isNotBlank() }
+        val spacedSplit = input.split(SPACED_SEPARATOR_REGEX).map { it.trim() }.filter { it.isNotBlank() }
         if (spacedSplit.size >= 2) {
             return spacedSplit
         }
@@ -207,22 +223,20 @@ object AudioMetadataSanitizer {
 
         // 3. Underscore separator: "歌名_歌手" or "歌手_歌名"
         if (input.contains("_")) {
-            val underSplit = input.split(Regex("\\s*_\\s*")).map { it.trim() }.filter { it.isNotBlank() }
+            val underSplit = input.split(UNDERSCORE_SEPARATOR_REGEX).map { it.trim() }.filter { it.isNotBlank() }
             if (underSplit.size >= 2) return underSplit
         }
 
         // 4. Hyphen between CJK characters (e.g. "晴天-周杰伦", "周杰伦-晴天")
         // Chinese/Japanese/Korean words never use hyphens internally, so hyphen is 100% a delimiter.
-        val cjkHyphenRegex = Regex("([\\u4E00-\\u9FA5\\u3040-\\u30FF\\uAC00-\\uD7AF])\\s*-\\s*([\\u4E00-\\u9FA5\\u3040-\\u30FF\\uAC00-\\uD7AF])")
-        if (cjkHyphenRegex.containsMatchIn(input)) {
-            val parts = input.split(Regex("\\s*-\\s*")).map { it.trim() }.filter { it.isNotBlank() }
+        if (CJK_HYPHEN_REGEX.containsMatchIn(input)) {
+            val parts = input.split(HYPHEN_SPLIT_REGEX).map { it.trim() }.filter { it.isNotBlank() }
             if (parts.size >= 2) return parts
         }
 
         // 5. Hyphen with space on single side (e.g. "晴天 -周杰伦" or "晴天- 周杰伦")
-        val singleSpaceHyphenRegex = Regex("\\s+-[^\\s]|[^\\s]-\\s+")
-        if (singleSpaceHyphenRegex.containsMatchIn(input)) {
-            val parts = input.split(Regex("\\s*-\\s*")).map { it.trim() }.filter { it.isNotBlank() }
+        if (SINGLE_SPACE_HYPHEN_REGEX.containsMatchIn(input)) {
+            val parts = input.split(HYPHEN_SPLIT_REGEX).map { it.trim() }.filter { it.isNotBlank() }
             if (parts.size >= 2) return parts
         }
 
@@ -254,7 +268,7 @@ object AudioMetadataSanitizer {
     }
 
     private fun normalizeForMatching(text: String): String {
-        return text.trim().lowercase(Locale.ROOT).replace(Regex("[\\s._\\-–—·]"), "")
+        return text.trim().lowercase(Locale.ROOT).replace(MATCH_NORMALIZE_REGEX, "")
     }
 
     private fun matchesArtist(candidate: String, artist: String): Boolean {
@@ -267,21 +281,31 @@ object AudioMetadataSanitizer {
      * Detects and recovers GBK / GB18030 Chinese text erroneously decoded as ISO-8859-1 (Latin-1).
      */
     fun fixMojibake(input: String): String {
-        if (input.isBlank()) return input
-        if (input.any { it.code in 0x4E00..0x9FA5 }) return input
+        if (input.isBlank() || input.any { it.code > 0x00FF } || !hasAdjacentHighBytes(input)) {
+            return input
+        }
+        val bytes = input.toByteArray(Charsets.ISO_8859_1)
+        val decoder = GB18030_CHARSET.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        val gbkStr = try {
+            decoder.decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (_: CharacterCodingException) {
+            return input
+        }
+        return if (gbkStr.any { it.code in 0x4E00..0x9FA5 }) gbkStr else input
+    }
 
-        val highByteCount = input.count { it.code in 0x0080..0x00FF }
-        if (highByteCount >= 2 && highByteCount.toDouble() / input.length >= 0.4) {
-            try {
-                val bytes = input.toByteArray(Charsets.ISO_8859_1)
-                val gbkCharset = java.nio.charset.Charset.forName("GB18030")
-                val gbkStr = String(bytes, gbkCharset)
-                if (gbkStr.any { it.code in 0x4E00..0x9FA5 } && !gbkStr.contains('\uFFFD')) {
-                    return gbkStr
-                }
-            } catch (_: Throwable) {
+    private fun hasAdjacentHighBytes(input: String): Boolean {
+        for (i in 0 until input.length - 1) {
+            val first = input[i].code
+            val second = input[i + 1].code
+            if (isGbkByteCode(first) && isGbkByteCode(second)) {
+                return true
             }
         }
-        return input
+        return false
     }
+
+    private fun isGbkByteCode(code: Int): Boolean = code in 0x00A1..0x00FE
 }

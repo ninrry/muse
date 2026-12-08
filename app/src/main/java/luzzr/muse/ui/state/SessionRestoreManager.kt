@@ -3,16 +3,13 @@ package luzzr.muse.ui.state
 import luzzr.muse.core.log.MuseLog
 import luzzr.muse.domain.repository.SongRepository
 import luzzr.muse.media.PlaybackController
-import luzzr.muse.media.PlaybackServiceStarter
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.delay
 
 @Singleton
 class SessionRestoreManager @Inject constructor(
     private val songRepository: SongRepository,
-    private val playbackController: PlaybackController,
-    private val playbackServiceStarter: PlaybackServiceStarter
+    private val playbackController: PlaybackController
 ) : SessionRestoreController {
 
     override suspend fun restoreIfNeeded() {
@@ -34,21 +31,14 @@ class SessionRestoreManager @Inject constructor(
                 playbackController.clearSavedSession()
                 return
             }
-            playbackServiceStarter.startForegroundService()
-            delay(200)
-            playbackController.playSongs(savedSongs, savedIndex.coerceIn(0, savedSongs.size - 1))
-            if (savedPos > 0) {
-                delay(100)
-                playbackController.seekTo(savedPos)
-            }
-            if (playbackController.getSavedShuffleMode()) {
-                playbackController.toggleShuffle()
-            }
-            delay(200)
-            if (playbackController.state.value.isPlaying) {
-                playbackController.togglePlayPause()
-            }
-            MuseLog.w("SessionRestoreManager", "restoreSessionFromPrefs: done, ${savedSongs.size} songs restored")
+            playbackController.prepareRestoredSession(
+                songs = savedSongs,
+                startIndex = savedIndex.coerceIn(0, savedSongs.size - 1),
+                positionMs = savedPos,
+                shuffleEnabled = playbackController.getSavedShuffleMode(),
+                repeatMode = playbackController.getSavedRepeatMode()
+            )
+            MuseLog.w("SessionRestoreManager", "restoreSessionFromPrefs: done, ${savedSongs.size} songs prepared silently")
         } catch (e: Exception) {
             MuseLog.e("SessionRestoreManager", "restoreSessionFromPrefs failed", e)
         }

@@ -1,10 +1,22 @@
 package luzzr.muse.data.tag
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.core.graphics.scale
 import luzzr.muse.core.log.MuseLog
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Base64
+import java.util.Locale
 
 internal object OggOpusMetadataParser {
 
@@ -14,10 +26,10 @@ internal object OggOpusMetadataParser {
             val byte = data[start + i].toInt() and 0xFF
             crc = crc xor (byte shl 24)
             repeat(8) {
-                if ((crc and 0x80000000.toInt()) != 0) {
-                    crc = (crc shl 1) xor 0x04C11DB7
+                crc = if ((crc and 0x80000000.toInt()) != 0) {
+                    (crc shl 1) xor 0x04C11DB7
                 } else {
-                    crc = crc shl 1
+                    crc shl 1
                 }
             }
         }
@@ -32,6 +44,11 @@ internal object OggOpusMetadataParser {
         val segments: ByteArray,
         val payload: ByteArray
     ) {
+        fun endsPacket(): Boolean {
+            if (segments.isEmpty()) return true
+            return (segments.last().toInt() and 0xFF) < 255
+        }
+
         fun toByteArray(): ByteArray {
             val headerSize = 27 + segments.size
             val pageSize = headerSize + payload.size
@@ -77,10 +94,9 @@ internal object OggOpusMetadataParser {
         }
     }
 
-    fun readPage(input: FileInputStream): OggPage? {
+    fun readPage(input: InputStream): OggPage? {
         val header = ByteArray(27)
-        val readHeader = input.read(header)
-        if (readHeader < 27) return null
+        if (readBytesFully(input, header, 0, 27) < 27) return null
         if (header[0] != 'O'.code.toByte() || header[1] != 'g'.code.toByte() ||
             header[2] != 'g'.code.toByte() || header[3] != 'S'.code.toByte()
         ) {
@@ -106,9 +122,8 @@ internal object OggOpusMetadataParser {
 
         val pageSegmentsCount = header[26].toInt() and 0xFF
         val segments = ByteArray(pageSegmentsCount)
-        if (pageSegmentsCount > 0) {
-            val readSeg = input.read(segments)
-            if (readSeg < pageSegmentsCount) return null
+        if (pageSegmentsCount > 0 && readBytesFully(input, segments, 0, pageSegmentsCount) < pageSegmentsCount) {
+            return null
         }
 
         var payloadSize = 0
@@ -117,9 +132,8 @@ internal object OggOpusMetadataParser {
         }
 
         val payload = ByteArray(payloadSize)
-        if (payloadSize > 0) {
-            val readPayload = input.read(payload)
-            if (readPayload < payloadSize) return null
+        if (payloadSize > 0 && readBytesFully(input, payload, 0, payloadSize) < payloadSize) {
+            return null
         }
 
         return OggPage(headerType, granulePos, serialNumber, sequenceNumber, segments, payload)
@@ -127,8 +141,33 @@ internal object OggOpusMetadataParser {
 
     class OpusTags(
         var vendor: String,
-        val comments: LinkedHashMap<String, String>
+        val entries: MutableList<Pair<String, String>> = mutableListOf()
     ) {
+        constructor(vendor: String, comments: LinkedHashMap<String, String>) : this(
+            vendor = vendor,
+            entries = comments.entries.map { (k, v) -> k.uppercase(Locale.ROOT) to v }.toMutableList()
+        )
+
+        fun get(key: String): String? {
+            val upper = key.uppercase(Locale.ROOT)
+            return entries.firstOrNull { it.first.equals(upper, ignoreCase = true) }?.second
+        }
+
+        fun getAll(key: String): List<String> {
+            val upper = key.uppercase(Locale.ROOT)
+            return entries.filter { it.first.equals(upper, ignoreCase = true) }.map { it.second }
+        }
+
+        fun set(key: String, value: String?) {
+            val upper = key.uppercase(Locale.ROOT)
+            val firstIdx = entries.indexOfFirst { it.first.equals(upper, ignoreCase = true) }
+            entries.removeAll { it.first.equals(upper, ignoreCase = true) }
+            if (!value.isNullOrBlank()) {
+                val targetIdx = if (firstIdx >= 0) firstIdx.coerceAtMost(entries.size) else entries.size
+                entries.add(targetIdx, upper to value)
+            }
+        }
+
         companion object {
             fun parse(payload: ByteArray): OpusTags? {
                 if (payload.size < 8) return null
@@ -139,32 +178,33 @@ internal object OggOpusMetadataParser {
                 if (offset + 4 > payload.size) return null
                 val vendorLen = readInt32LE(payload, offset)
                 offset += 4
-                if (offset + vendorLen > payload.size) return null
+                if (vendorLen < 0 || vendorLen > payload.size - offset) return null
                 val vendor = String(payload, offset, vendorLen, Charsets.UTF_8)
                 offset += vendorLen
 
                 if (offset + 4 > payload.size) return null
                 val commentCount = readInt32LE(payload, offset)
                 offset += 4
+                if (commentCount < 0 || commentCount > (payload.size - offset) / 4) return null
 
-                val comments = LinkedHashMap<String, String>()
+                val entries = mutableListOf<Pair<String, String>>()
                 for (i in 0 until commentCount) {
                     if (offset + 4 > payload.size) break
                     val commentLen = readInt32LE(payload, offset)
                     offset += 4
-                    if (offset + commentLen > payload.size) break
+                    if (commentLen < 0 || commentLen > payload.size - offset) break
                     val commentStr = String(payload, offset, commentLen, Charsets.UTF_8)
                     offset += commentLen
 
                     val equalsIndex = commentStr.indexOf('=')
                     if (equalsIndex > 0) {
-                        val key = commentStr.substring(0, equalsIndex).uppercase()
+                        val key = commentStr.substring(0, equalsIndex).uppercase(Locale.ROOT)
                         val value = commentStr.substring(equalsIndex + 1)
-                        comments[key] = value
+                        entries.add(key to value)
                     }
                 }
 
-                return OpusTags(vendor, comments)
+                return OpusTags(vendor, entries)
             }
 
             private fun readInt32LE(data: ByteArray, offset: Int): Int {
@@ -176,15 +216,15 @@ internal object OggOpusMetadataParser {
         }
 
         fun toByteArray(): ByteArray {
-            val out = java.io.ByteArrayOutputStream()
+            val out = ByteArrayOutputStream()
             out.write("OpusTags".toByteArray(Charsets.US_ASCII))
 
             val vendorBytes = vendor.toByteArray(Charsets.UTF_8)
             writeInt32LE(out, vendorBytes.size)
             out.write(vendorBytes)
 
-            writeInt32LE(out, comments.size)
-            for ((k, v) in comments) {
+            writeInt32LE(out, entries.size)
+            for ((k, v) in entries) {
                 val commentBytes = "$k=$v".toByteArray(Charsets.UTF_8)
                 writeInt32LE(out, commentBytes.size)
                 out.write(commentBytes)
@@ -193,7 +233,7 @@ internal object OggOpusMetadataParser {
             return out.toByteArray()
         }
 
-        private fun writeInt32LE(out: java.io.ByteArrayOutputStream, value: Int) {
+        private fun writeInt32LE(out: ByteArrayOutputStream, value: Int) {
             out.write(value and 0xFF)
             out.write((value ushr 8) and 0xFF)
             out.write((value ushr 16) and 0xFF)
@@ -202,11 +242,11 @@ internal object OggOpusMetadataParser {
     }
 
     fun isOggOpusFile(file: File): Boolean {
-        if (!file.exists() || file.length() < 64) return false
+        if (!file.exists() || file.length() < 35) return false
         return try {
             FileInputStream(file).use { input ->
                 val page0 = readPage(input) ?: return false
-                page0.payload.size >= 8 && String(page0.payload, 0, 8, Charsets.US_ASCII) == "OpusHead"
+                isOpusHeadPage(page0)
             }
         } catch (_: Exception) {
             false
@@ -217,20 +257,21 @@ internal object OggOpusMetadataParser {
         if (!file.exists() || !file.canRead()) return null
         return try {
             FileInputStream(file).use { input ->
-                val page0 = readPage(input) ?: return null
-                if (page0.payload.size < 8 || String(page0.payload, 0, 8, Charsets.US_ASCII) != "OpusHead") {
-                    return null
-                }
-                val page1 = readPage(input) ?: return null
-                val opusTags = OpusTags.parse(page1.payload) ?: return null
+                val buffered = BufferedInputStream(input)
+                val page0 = readPage(buffered) ?: return null
+                if (!isOpusHeadPage(page0)) return null
+                val commentPacket = readCommentPacket(buffered) ?: return null
+                val opusTags = OpusTags.parse(commentPacket) ?: return null
 
                 TagEditor.FileMetadata(
-                    title = opusTags.comments["TITLE"],
-                    artist = opusTags.comments["ARTIST"],
-                    album = opusTags.comments["ALBUM"],
-                    year = opusTags.comments["DATE"]?.take(4)?.toIntOrNull()
-                        ?: opusTags.comments["YEAR"]?.take(4)?.toIntOrNull(),
-                    genre = opusTags.comments["GENRE"]
+                    title = opusTags.get("TITLE")?.ifBlank { null },
+                    artist = opusTags.get("ARTIST")?.ifBlank { null },
+                    album = opusTags.get("ALBUM")?.ifBlank { null },
+                    year = (opusTags.get("DATE") ?: opusTags.get("YEAR"))?.trim()?.take(4)?.toIntOrNull(),
+                    genre = opusTags.get("GENRE")?.ifBlank { null },
+                    albumArtist = opusTags.get("ALBUMARTIST")?.ifBlank { null },
+                    trackNumber = (opusTags.get("TRACKNUMBER") ?: opusTags.get("TRACK"))
+                        ?.trim()?.substringBefore('/')?.toIntOrNull()
                 )
             }
         } catch (e: Exception) {
@@ -239,48 +280,35 @@ internal object OggOpusMetadataParser {
         }
     }
 
+    fun readLyrics(file: File): String? {
+        if (!file.exists() || !file.canRead()) return null
+        return try {
+            FileInputStream(file).use { input ->
+                val buffered = BufferedInputStream(input)
+                val page0 = readPage(buffered) ?: return null
+                if (!isOpusHeadPage(page0)) return null
+                val commentPacket = readCommentPacket(buffered) ?: return null
+                val opusTags = OpusTags.parse(commentPacket) ?: return null
+                opusTags.get("LYRICS") ?: opusTags.get("UNSYNCEDLYRICS")
+            }
+        } catch (e: Exception) {
+            MuseLog.w("OggOpusMetadataParser", "Failed to read Ogg Opus lyrics from ${file.name}", e)
+            null
+        }
+    }
+
     fun readArtwork(file: File): ByteArray? {
         if (!file.exists() || !file.canRead()) return null
         return try {
             FileInputStream(file).use { input ->
-                val page0 = readPage(input) ?: return null
-                if (page0.payload.size < 8 || String(page0.payload, 0, 8, Charsets.US_ASCII) != "OpusHead") {
-                    return null
-                }
-                val page1 = readPage(input) ?: return null
-                val opusTags = OpusTags.parse(page1.payload) ?: return null
-                val base64Str = opusTags.comments["METADATA_BLOCK_PICTURE"] ?: return null
-                val blockBytes = android.util.Base64.decode(base64Str, android.util.Base64.DEFAULT)
-
-                var offset = 0
-                if (offset + 4 > blockBytes.size) return null
-                offset += 4
-
-                if (offset + 4 > blockBytes.size) return null
-                val mimeLen = readInt32BE(blockBytes, offset)
-                offset += 4
-
-                offset += mimeLen
-
-                if (offset + 4 > blockBytes.size) return null
-                val descLen = readInt32BE(blockBytes, offset)
-                offset += 4
-
-                offset += descLen
-
-                offset += 4 // width
-                offset += 4 // height
-                offset += 4 // depth
-                offset += 4 // colors indexed
-
-                if (offset + 4 > blockBytes.size) return null
-                val picLen = readInt32BE(blockBytes, offset)
-                offset += 4
-
-                if (offset + picLen > blockBytes.size) return null
-                val picBytes = ByteArray(picLen)
-                System.arraycopy(blockBytes, offset, picBytes, 0, picLen)
-                picBytes
+                val buffered = BufferedInputStream(input)
+                val page0 = readPage(buffered) ?: return null
+                if (!isOpusHeadPage(page0)) return null
+                val commentPacket = readCommentPacket(buffered) ?: return null
+                val opusTags = OpusTags.parse(commentPacket) ?: return null
+                val base64Str = opusTags.get("METADATA_BLOCK_PICTURE") ?: return null
+                val blockBytes = decodeBase64Safe(base64Str) ?: return null
+                parseFlacPictureBlock(blockBytes)
             }
         } catch (e: Exception) {
             MuseLog.w("OggOpusMetadataParser", "Failed to read Ogg Opus artwork from ${file.name}", e)
@@ -288,11 +316,32 @@ internal object OggOpusMetadataParser {
         }
     }
 
-    private fun readInt32BE(data: ByteArray, offset: Int): Int {
-        return ((data[offset].toInt() and 0xFF) shl 24) or
-            ((data[offset + 1].toInt() and 0xFF) shl 16) or
-            ((data[offset + 2].toInt() and 0xFF) shl 8) or
-            (data[offset + 3].toInt() and 0xFF)
+    private fun parseFlacPictureBlock(blockBytes: ByteArray): ByteArray? {
+        var offset = 0
+        if (offset + 4 > blockBytes.size) return null
+        offset += 4 // picture type
+
+        if (offset + 4 > blockBytes.size) return null
+        val mimeLen = readInt32BE(blockBytes, offset)
+        offset += 4
+        if (mimeLen < 0 || mimeLen > blockBytes.size - offset) return null
+        offset += mimeLen
+
+        if (offset + 4 > blockBytes.size) return null
+        val descLen = readInt32BE(blockBytes, offset)
+        offset += 4
+        if (descLen < 0 || descLen > blockBytes.size - offset) return null
+        offset += descLen
+
+        if (offset + 20 > blockBytes.size) return null
+        offset += 16 // width, height, depth, indexed colors
+        val picLen = readInt32BE(blockBytes, offset)
+        offset += 4
+
+        if (picLen <= 0 || picLen > blockBytes.size - offset) return null
+        val picBytes = ByteArray(picLen)
+        System.arraycopy(blockBytes, offset, picBytes, 0, picLen)
+        return picBytes
     }
 
     fun writeMetadata(
@@ -302,183 +351,262 @@ internal object OggOpusMetadataParser {
         artist: String? = null,
         album: String? = null,
         year: Int? = null,
-        genre: String? = null
+        genre: String? = null,
+        albumArtist: String? = null,
+        trackNumber: Int? = null,
+        lyrics: String? = null
     ): Boolean {
-        if (!sourceFile.exists()) return false
-        val tempFile = File(targetFile.parentFile, ".${targetFile.name}.ogg-opus.tmp")
-        try {
-            var success = false
-            var firstAudioPageStartPos = -1L
-
-            FileInputStream(sourceFile).use { input ->
-                val page0 = readPage(input) ?: return false
-                if (page0.payload.size < 8 || String(page0.payload, 0, 8, Charsets.US_ASCII) != "OpusHead") {
-                    return false
+        return rewriteOpusStream(sourceFile, targetFile) { opusTags ->
+            title?.let { opusTags.set("TITLE", it) }
+            artist?.let { opusTags.set("ARTIST", it) }
+            album?.let { opusTags.set("ALBUM", it) }
+            year?.let { opusTags.set("DATE", it.toString()) }
+            genre?.let { opusTags.set("GENRE", it) }
+            albumArtist?.let { opusTags.set("ALBUMARTIST", it) }
+            trackNumber?.let { opusTags.set("TRACKNUMBER", it.toString()) }
+            lyrics?.let {
+                if (it.isBlank()) {
+                    opusTags.set("LYRICS", null)
+                    opusTags.set("UNSYNCEDLYRICS", null)
+                } else {
+                    opusTags.set("LYRICS", it)
                 }
-
-                val page1 = readPage(input) ?: return false
-                val opusTags = OpusTags.parse(page1.payload) ?: OpusTags("libopus", LinkedHashMap())
-
-                title?.let { opusTags.comments["TITLE"] = it }
-                artist?.let { opusTags.comments["ARTIST"] = it }
-                album?.let { opusTags.comments["ALBUM"] = it }
-                year?.let { opusTags.comments["DATE"] = it.toString() }
-                genre?.let { opusTags.comments["GENRE"] = it }
-
-                val newTagsPayload = opusTags.toByteArray()
-                val payloadSize = newTagsPayload.size
-                if (payloadSize >= 65025) {
-                    MuseLog.e("OggOpusMetadataParser", "OpusTags payload exceeds page limit: size=$payloadSize")
-                    return false
-                }
-
-                val segmentCount = payloadSize / 255 + 1
-                val segments = ByteArray(segmentCount)
-                for (i in 0 until segmentCount - 1) {
-                    segments[i] = 255.toByte()
-                }
-                segments[segmentCount - 1] = (payloadSize % 255).toByte()
-
-                val newPage1 = OggPage(
-                    headerType = 0,
-                    granulePos = 0L,
-                    serialNumber = page0.serialNumber,
-                    sequenceNumber = 1,
-                    segments = segments,
-                    payload = newTagsPayload
-                )
-
-                while (true) {
-                    val pos = input.channel.position()
-                    val page = readPage(input) ?: break
-                    if (page.granulePos > 0) {
-                        firstAudioPageStartPos = pos
-                        break
-                    }
-                }
-
-                FileOutputStream(tempFile).use { output ->
-                    output.write(page0.toByteArray())
-                    output.write(newPage1.toByteArray())
-                    if (firstAudioPageStartPos != -1L) {
-                        input.channel.transferTo(firstAudioPageStartPos, sourceFile.length() - firstAudioPageStartPos, output.channel)
-                    }
-                }
-                success = true
             }
-
-            if (success) {
-                if (tempFile.length() <= 0L) {
-                    tempFile.delete()
-                    return false
-                }
-                if (targetFile.exists() && !targetFile.delete()) {
-                    tempFile.delete()
-                    return false
-                }
-                if (!tempFile.renameTo(targetFile)) {
-                    tempFile.delete()
-                    return false
-                }
-                return true
-            }
-        } catch (e: Exception) {
-            MuseLog.e("OggOpusMetadataParser", "Failed to write Ogg Opus metadata", e)
-            tempFile.delete()
         }
-        return false
     }
 
-    fun writeArtwork(sourceFile: File, targetFile: File, artworkBytes: ByteArray, mimeType: String): Boolean {
-        if (!sourceFile.exists()) return false
-        val tempFile = File(targetFile.parentFile, ".${targetFile.name}.ogg-opus-art.tmp")
-        try {
-            var success = false
-            var firstAudioPageStartPos = -1L
+    fun writeLyrics(sourceFile: File, targetFile: File, lyrics: String): Boolean {
+        return writeMetadata(sourceFile, targetFile, lyrics = lyrics)
+    }
 
-            FileInputStream(sourceFile).use { input ->
-                val page0 = readPage(input) ?: return false
-                if (page0.payload.size < 8 || String(page0.payload, 0, 8, Charsets.US_ASCII) != "OpusHead") {
-                    return false
-                }
-
-                val page1 = readPage(input) ?: return false
-                val opusTags = OpusTags.parse(page1.payload) ?: OpusTags("libopus", LinkedHashMap())
-
+    fun writeArtwork(sourceFile: File, targetFile: File, artworkBytes: ByteArray?, mimeType: String?): Boolean {
+        return rewriteOpusStream(sourceFile, targetFile) { opusTags ->
+            if (artworkBytes == null || artworkBytes.isEmpty()) {
+                opusTags.set("METADATA_BLOCK_PICTURE", null)
+                opusTags.set("COVERART", null)
+                opusTags.set("COVERARTMIME", null)
+            } else {
                 val processedArtworkBytes = compressImageIfNeeded(artworkBytes)
-                val resolvedMime = detectMimeTypeFromBytes(processedArtworkBytes, mimeType)
+                val resolvedMime = detectMimeTypeFromBytes(
+                    processedArtworkBytes,
+                    mimeType?.takeIf { it.isNotBlank() } ?: "image/jpeg"
+                )
                 val blockBytes = makeMetadataBlockPicture(processedArtworkBytes, resolvedMime)
-                val base64Str = android.util.Base64.encodeToString(blockBytes, android.util.Base64.NO_WRAP)
+                val base64Str = Base64.getEncoder().encodeToString(blockBytes)
+                opusTags.set("METADATA_BLOCK_PICTURE", base64Str)
+                opusTags.set("COVERART", null)
+                opusTags.set("COVERARTMIME", null)
+            }
+        }
+    }
 
-                opusTags.comments["METADATA_BLOCK_PICTURE"] = base64Str
+    private fun rewriteOpusStream(sourceFile: File, targetFile: File, mutateTags: (OpusTags) -> Unit): Boolean {
+        if (!sourceFile.exists() || !sourceFile.canRead()) return false
+        val parent = targetFile.parentFile ?: return false
+        val tempFile = File(parent, ".${targetFile.name}.${System.nanoTime()}.ogg-opus.tmp")
+        return try {
+            FileInputStream(sourceFile).use { rawInput ->
+                val input = BufferedInputStream(rawInput, IO_BUFFER_SIZE)
+                val page0 = readPage(input) ?: return false
+                if (!isOpusHeadPage(page0)) return false
+
+                val commentPacket = readCommentPacket(input) ?: return false
+                val opusTags = OpusTags.parse(commentPacket) ?: return false
+                mutateTags(opusTags)
+
                 val newTagsPayload = opusTags.toByteArray()
-                val payloadSize = newTagsPayload.size
-                if (payloadSize >= 65025) {
-                    MuseLog.e("OggOpusMetadataParser", "OpusTags payload exceeds page limit after compression: size=$payloadSize")
-                    return false
-                }
-
-                val segmentCount = payloadSize / 255 + 1
-                val segments = ByteArray(segmentCount)
-                for (i in 0 until segmentCount - 1) {
-                    segments[i] = 255.toByte()
-                }
-                segments[segmentCount - 1] = (payloadSize % 255).toByte()
-
-                val newPage1 = OggPage(
-                    headerType = 0,
-                    granulePos = 0L,
+                val newTagPages = paginatePacket(
+                    payload = newTagsPayload,
                     serialNumber = page0.serialNumber,
-                    sequenceNumber = 1,
-                    segments = segments,
-                    payload = newTagsPayload
+                    startSequenceNumber = page0.sequenceNumber + 1
                 )
 
-                while (true) {
-                    val pos = input.channel.position()
-                    val page = readPage(input) ?: break
-                    if (page.granulePos > 0) {
-                        firstAudioPageStartPos = pos
-                        break
-                    }
-                }
-
-                FileOutputStream(tempFile).use { output ->
+                BufferedOutputStream(FileOutputStream(tempFile), IO_BUFFER_SIZE).use { output ->
                     output.write(page0.toByteArray())
-                    output.write(newPage1.toByteArray())
-                    if (firstAudioPageStartPos != -1L) {
-                        input.channel.transferTo(firstAudioPageStartPos, sourceFile.length() - firstAudioPageStartPos, output.channel)
-                    }
+                    newTagPages.forEach { page -> output.write(page.toByteArray()) }
+
+                    val nextSequence = page0.sequenceNumber + 1 + newTagPages.size
+                    copyRemainingAudioPages(input, output, page0.serialNumber, nextSequence)
+                    output.flush()
                 }
-                success = true
             }
 
-            if (success) {
-                if (tempFile.length() <= 0L) {
-                    tempFile.delete()
-                    return false
-                }
-                if (targetFile.exists() && !targetFile.delete()) {
-                    tempFile.delete()
-                    return false
-                }
-                if (!tempFile.renameTo(targetFile)) {
-                    tempFile.delete()
-                    return false
-                }
-                return true
+            if (tempFile.length() <= 0L) {
+                tempFile.delete()
+                return false
             }
+            moveIntoPlace(tempFile, targetFile)
         } catch (e: Exception) {
-            MuseLog.e("OggOpusMetadataParser", "Failed to write Ogg Opus artwork", e)
+            MuseLog.e("OggOpusMetadataParser", "Failed to rewrite Ogg Opus file", e)
             tempFile.delete()
+            false
         }
-        return false
+    }
+
+    private fun isOpusHeadPage(page: OggPage): Boolean {
+        return page.payload.size >= 8 && String(page.payload, 0, 8, Charsets.US_ASCII) == "OpusHead"
+    }
+
+    private fun readCommentPacket(input: BufferedInputStream): ByteArray? {
+        val out = ByteArrayOutputStream()
+        var first = true
+        while (true) {
+            val page = readPage(input) ?: return null
+            if (first) {
+                if (page.payload.size < 8 || String(page.payload, 0, 8, Charsets.US_ASCII) != "OpusTags") {
+                    return null
+                }
+                first = false
+            } else if ((page.headerType.toInt() and 0x01) == 0) {
+                return null
+            }
+            out.write(page.payload)
+            if (out.size() > MAX_OPUS_TAGS_BYTES) return null
+            if (page.endsPacket()) break
+        }
+        return out.toByteArray()
+    }
+
+    internal fun paginatePacket(payload: ByteArray, serialNumber: Int, startSequenceNumber: Int): List<OggPage> {
+        val pages = mutableListOf<OggPage>()
+        var offset = 0
+        var seq = startSequenceNumber
+        var isContinuation = false
+
+        val lacingValues = mutableListOf<Int>()
+        var remaining = payload.size
+        while (remaining >= 255) {
+            lacingValues.add(255)
+            remaining -= 255
+        }
+        lacingValues.add(remaining) // < 255 terminates the packet (0 when multiple of 255)
+
+        var segmentCursor = 0
+        while (segmentCursor < lacingValues.size) {
+            val pageSegCount = minOf(255, lacingValues.size - segmentCursor)
+            val segments = ByteArray(pageSegCount)
+            var chunkBytes = 0
+            for (i in 0 until pageSegCount) {
+                val lacing = lacingValues[segmentCursor + i]
+                segments[i] = lacing.toByte()
+                chunkBytes += lacing
+            }
+            val chunk = ByteArray(chunkBytes)
+            if (chunkBytes > 0) {
+                System.arraycopy(payload, offset, chunk, 0, chunkBytes)
+            }
+            offset += chunkBytes
+            segmentCursor += pageSegCount
+            val finishesOnThisPage = segmentCursor == lacingValues.size
+            pages.add(
+                OggPage(
+                    headerType = if (isContinuation) 0x01.toByte() else 0x00.toByte(),
+                    granulePos = if (finishesOnThisPage) 0L else -1L,
+                    serialNumber = serialNumber,
+                    sequenceNumber = seq++,
+                    segments = segments,
+                    payload = chunk
+                )
+            )
+            isContinuation = true
+        }
+        return pages
+    }
+
+    private fun copyRemainingAudioPages(
+        input: BufferedInputStream,
+        output: BufferedOutputStream,
+        expectedSerial: Int,
+        startSequenceNumber: Int
+    ) {
+        var nextSequence = startSequenceNumber
+        while (true) {
+            input.mark(4)
+            val magic = ByteArray(4)
+            val count = readBytesFully(input, magic, 0, 4)
+            input.reset()
+            if (count <= 0) return
+
+            val startsWithOggS = count == 4 &&
+                magic[0] == 'O'.code.toByte() &&
+                magic[1] == 'g'.code.toByte() &&
+                magic[2] == 'g'.code.toByte() &&
+                magic[3] == 'S'.code.toByte()
+
+            if (!startsWithOggS) {
+                // Non-Ogg trailing bytes (e.g., synthetic mock tail); preserve verbatim
+                val buffer = ByteArray(IO_BUFFER_SIZE)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    output.write(buffer, 0, read)
+                }
+                return
+            }
+
+            val page = readPage(input) ?: return
+            val updatedSequence = if (page.serialNumber == expectedSerial) nextSequence++ else page.sequenceNumber
+            val updatedPage = if (updatedSequence == page.sequenceNumber) {
+                page
+            } else {
+                OggPage(
+                    headerType = page.headerType,
+                    granulePos = page.granulePos,
+                    serialNumber = page.serialNumber,
+                    sequenceNumber = updatedSequence,
+                    segments = page.segments,
+                    payload = page.payload
+                )
+            }
+            output.write(updatedPage.toByteArray())
+        }
+    }
+
+    private fun moveIntoPlace(staged: File, destination: File): Boolean {
+        return try {
+            try {
+                Files.move(
+                    staged.toPath(),
+                    destination.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(
+                    staged.toPath(),
+                    destination.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+            true
+        } catch (_: IOException) {
+            try {
+                FileInputStream(staged).use { input ->
+                    FileOutputStream(destination).use { output ->
+                        input.copyTo(output)
+                        output.flush()
+                        output.fd.sync()
+                    }
+                }
+                staged.delete()
+                true
+            } catch (e: Exception) {
+                MuseLog.e("OggOpusMetadataParser", "moveIntoPlace failed", e)
+                staged.delete()
+                false
+            }
+        }
     }
 
     private fun compressImageIfNeeded(bytes: ByteArray): ByteArray {
         if (bytes.size <= 28000) return bytes
+        var bitmap: Bitmap? = null
         try {
-            val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return bytes
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return bytes
+
+            bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return bytes
             var quality = 80
             var maxDim = 400
             var result = bytes
@@ -492,17 +620,22 @@ internal object OggOpusMetadataParser {
                 val newHeight: Int
                 if (width > height) {
                     newWidth = maxDim
-                    newHeight = (height * maxDim) / width
+                    newHeight = ((height * maxDim) / width).coerceAtLeast(1)
                 } else {
                     newHeight = maxDim
-                    newWidth = (width * maxDim) / height
+                    newWidth = ((width * maxDim) / height).coerceAtLeast(1)
                 }
 
                 val scaled = bitmap.scale(newWidth, newHeight)
-                val out = java.io.ByteArrayOutputStream()
-                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
-                scaled.recycle()
-                result = out.toByteArray()
+                try {
+                    val out = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                    result = out.toByteArray()
+                } finally {
+                    if (scaled !== bitmap) {
+                        scaled.recycle()
+                    }
+                }
 
                 if (result.size > 28000) {
                     if (quality > 40) {
@@ -513,12 +646,42 @@ internal object OggOpusMetadataParser {
                     }
                 }
             }
-            bitmap.recycle()
             return result
         } catch (e: Exception) {
             MuseLog.e("OggOpusMetadataParser", "Failed to compress artwork image", e)
+        } finally {
+            bitmap?.recycle()
         }
         return bytes
+    }
+
+    private fun readInt32BE(data: ByteArray, offset: Int): Int {
+        return ((data[offset].toInt() and 0xFF) shl 24) or
+            ((data[offset + 1].toInt() and 0xFF) shl 16) or
+            ((data[offset + 2].toInt() and 0xFF) shl 8) or
+            (data[offset + 3].toInt() and 0xFF)
+    }
+
+    private fun readBytesFully(input: InputStream, buffer: ByteArray, offset: Int, length: Int): Int {
+        var total = 0
+        while (total < length) {
+            val read = input.read(buffer, offset + total, length - total)
+            if (read < 0) break
+            total += read
+        }
+        return total
+    }
+
+    private fun decodeBase64Safe(encoded: String): ByteArray? {
+        return try {
+            Base64.getDecoder().decode(encoded.trim().replace("\r", "").replace("\n", ""))
+        } catch (_: Exception) {
+            try {
+                Base64.getMimeDecoder().decode(encoded.trim())
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     private fun detectMimeTypeFromBytes(bytes: ByteArray, defaultMime: String): String = when {
@@ -533,8 +696,8 @@ internal object OggOpusMetadataParser {
 
     private fun detectImageDimensions(bytes: ByteArray): Pair<Int, Int> {
         try {
-            val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
             if (options.outWidth > 0 && options.outHeight > 0) {
                 return Pair(options.outWidth, options.outHeight)
             }
@@ -581,7 +744,7 @@ internal object OggOpusMetadataParser {
     private fun makeMetadataBlockPicture(artworkBytes: ByteArray, mimeType: String): ByteArray {
         val dims = detectImageDimensions(artworkBytes)
         val mimeBytes = mimeType.toByteArray(Charsets.US_ASCII)
-        val out = java.io.ByteArrayOutputStream()
+        val out = ByteArrayOutputStream()
         writeInt32BE(out, 3)
         writeInt32BE(out, mimeBytes.size)
         out.write(mimeBytes)
@@ -595,10 +758,13 @@ internal object OggOpusMetadataParser {
         return out.toByteArray()
     }
 
-    private fun writeInt32BE(out: java.io.ByteArrayOutputStream, value: Int) {
+    private fun writeInt32BE(out: ByteArrayOutputStream, value: Int) {
         out.write((value ushr 24) and 0xFF)
         out.write((value ushr 16) and 0xFF)
         out.write((value ushr 8) and 0xFF)
         out.write(value and 0xFF)
     }
+
+    private const val IO_BUFFER_SIZE = 64 * 1024
+    private const val MAX_OPUS_TAGS_BYTES = 24 * 1024 * 1024
 }

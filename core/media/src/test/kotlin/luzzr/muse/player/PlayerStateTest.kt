@@ -1,10 +1,13 @@
 package luzzr.muse.player
 
+import android.content.SharedPreferences
+import androidx.media3.exoplayer.ExoPlayer
 import luzzr.muse.domain.model.Song
 import luzzr.muse.media.PlaybackRepeatMode
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import java.lang.reflect.Proxy
 
 /**
  * Unit tests for [PlayerState] — covers StateFlow updates,
@@ -299,11 +302,125 @@ class PlayerStateTest {
         // No assertion — verifying no exception
     }
 
+    @Test
+    fun `clearSavedSession removes only session keys and preserves audiobook progress`() {
+        val prefs = InMemorySharedPreferences()
+        state.initSession(prefs)
+        val songs = listOf(testSong(id = 42L, title = "Book Ch1"))
+        state.playSongs(songs, startIndex = 0)
+        state.saveSongProgress(42L, 12_345L)
+        state.updateSongLastPlayedTime(42L)
+        state.setRepeatMode(PlaybackRepeatMode.ONE)
+        state.toggleShuffle()
+
+        state.clearSavedSession()
+
+        assertFalse(prefs.clearCalled)
+        assertFalse(state.hasSavedSession())
+        assertTrue(state.getSavedPlaylistIds().isEmpty())
+        assertEquals(12_345L, state.getSavedSongProgress(42L))
+        assertTrue(state.getSongLastPlayedTime(42L) > 0L)
+        assertTrue(prefs.contains("shuffle_mode"))
+        assertTrue(prefs.contains("repeat_mode"))
+    }
+
+    @Test
+    fun `prepareRestoredSession prepares player silently without calling play`() {
+        val calls = mutableListOf<String>()
+        val playWhenReadyValues = mutableListOf<Boolean>()
+        val fakePlayer = Proxy.newProxyInstance(
+            ExoPlayer::class.java.classLoader,
+            arrayOf(ExoPlayer::class.java)
+        ) { _, method, args ->
+            calls.add(method.name)
+            if (method.name == "setPlayWhenReady" && args != null && args.isNotEmpty()) {
+                playWhenReadyValues.add(args[0] as Boolean)
+            }
+            when (method.returnType) {
+                java.lang.Boolean.TYPE -> false
+                java.lang.Integer.TYPE -> 0
+                java.lang.Long.TYPE -> 0L
+                java.lang.Float.TYPE -> 0f
+                else -> null
+            }
+        } as ExoPlayer
+
+        state.attachPlayer(fakePlayer)
+        val songs = listOf(
+            testSong(id = 1L, title = "First"),
+            testSong(id = 2L, title = "Second")
+        )
+
+        state.prepareRestoredSession(
+            songs = songs,
+            startIndex = 1,
+            positionMs = 45_000L,
+            shuffleEnabled = true,
+            repeatMode = PlaybackRepeatMode.ONE
+        )
+
+        assertFalse(state.isPlaying.value)
+        assertFalse(state.state.value.isPlaying)
+        assertEquals(songs[1], state.currentSong.value)
+        assertEquals(45_000L, state.progress.value)
+        assertTrue(state.shuffleMode.value)
+        assertEquals(PlaybackRepeatMode.ONE, state.state.value.repeatMode)
+        assertTrue(calls.contains("setMediaItems"))
+        assertTrue(calls.contains("prepare"))
+        assertFalse(calls.contains("play"))
+        assertEquals(listOf(false), playWhenReadyValues)
+    }
+
     // -- Sleep timer integration ---------------------------------
 
     @Test
     fun `sleepTimer is accessible`() {
         assertNotNull(state.sleepTimer)
         assertFalse(state.sleepTimer.isActive)
+    }
+
+    private class InMemorySharedPreferences : SharedPreferences {
+        private val data = linkedMapOf<String, Any?>()
+        var clearCalled = false
+
+        override fun getAll(): MutableMap<String, *> = data.toMutableMap()
+        override fun getString(key: String?, defValue: String?): String? = data[key] as? String ?: defValue
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
+        override fun getInt(key: String?, defValue: Int): Int = data[key] as? Int ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long = data[key] as? Long ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float = data[key] as? Float ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean = data[key] as? Boolean ?: defValue
+        override fun contains(key: String?): Boolean = data.containsKey(key)
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            private val pending = linkedMapOf<String, Any?>()
+            private val removals = mutableSetOf<String>()
+            private var pendingClear = false
+
+            override fun putString(key: String?, value: String?) = apply { if (key != null) pending[key] = value }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { if (key != null) pending[key] = values }
+            override fun putInt(key: String?, value: Int) = apply { if (key != null) pending[key] = value }
+            override fun putLong(key: String?, value: Long) = apply { if (key != null) pending[key] = value }
+            override fun putFloat(key: String?, value: Float) = apply { if (key != null) pending[key] = value }
+            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pending[key] = value }
+            override fun remove(key: String?) = apply { if (key != null) removals.add(key) }
+            override fun clear() = apply { pendingClear = true }
+
+            override fun commit(): Boolean {
+                apply()
+                return true
+            }
+
+            override fun apply() {
+                if (pendingClear) {
+                    clearCalled = true
+                    data.clear()
+                }
+                removals.forEach { data.remove(it) }
+                data.putAll(pending)
+            }
+        }
     }
 }

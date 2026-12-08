@@ -11,6 +11,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -23,33 +25,37 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import luzzr.muse.domain.model.Song
+import luzzr.muse.feature.player.R
 import luzzr.muse.ui.animation.MotionDuration
 import luzzr.muse.ui.animation.MotionPlayer
 import luzzr.muse.ui.components.AlbumArtwork
 import luzzr.muse.ui.components.LocalReduceMotion
+import luzzr.muse.ui.components.isDisplayableAlbum
 import luzzr.muse.ui.theme.AppSpacing
 import luzzr.muse.ui.theme.MuseDimens
 import luzzr.muse.ui.theme.MuseShapeTokens
 
 @Composable
-fun AlbumArtSection(song: Song, isPlaying: Boolean, modifier: Modifier = Modifier) {
+fun AlbumArtSection(song: Song, isPlaying: Boolean, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val coverSize = MuseDimens.adaptivePlayerArtworkSize()
     val glowSize = coverSize + 48.dp
     val reduceMotion = LocalReduceMotion.current
 
-    val targetAlpha = if (isPlaying) 1f else 0.78f
-    val targetScale = if (isPlaying) 1f else 0.97f
+    val targetAlpha = if (isPlaying) 1f else 0.80f
+    val targetScale = if (isPlaying) 1f else 0.92f
     val glowAlphaTarget = if (isPlaying) 0.18f else 0.08f
 
     val alphaAnim by animateFloatAsState(
@@ -70,6 +76,15 @@ fun AlbumArtSection(song: Song, isPlaying: Boolean, modifier: Modifier = Modifie
 
     val ambient = MaterialTheme.colorScheme.primary
     val ambientSoft = MaterialTheme.colorScheme.tertiary
+    val ambientBrush = remember(ambient, ambientSoft) {
+        Brush.radialGradient(
+            colors = listOf(
+                ambient.copy(alpha = 0.42f),
+                ambientSoft.copy(alpha = 0.16f),
+                Color.Transparent
+            )
+        )
+    }
 
     Box(
         modifier = modifier.size(glowSize),
@@ -81,15 +96,7 @@ fun AlbumArtSection(song: Song, isPlaying: Boolean, modifier: Modifier = Modifie
                 .size(glowSize)
                 .graphicsLayer { alpha = glowAlpha }
                 .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            ambient.copy(alpha = 0.42f),
-                            ambientSoft.copy(alpha = 0.16f),
-                            Color.Transparent
-                        )
-                    )
-                )
+                .background(ambientBrush)
         )
 
         Crossfade(
@@ -97,6 +104,16 @@ fun AlbumArtSection(song: Song, isPlaying: Boolean, modifier: Modifier = Modifie
             animationSpec = tween(if (reduceMotion) 0 else MotionDuration.medium2),
             label = "album_art_crossfade"
         ) { targetSong ->
+            val clickModifier = if (onClick != null) {
+                val interaction = remember { MutableInteractionSource() }
+                Modifier.clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = onClick
+                )
+            } else {
+                Modifier
+            }
             Surface(
                 modifier = Modifier
                     .size(coverSize)
@@ -107,7 +124,8 @@ fun AlbumArtSection(song: Song, isPlaying: Boolean, modifier: Modifier = Modifie
                         shadowElevation = if (isPlaying) 10f else 6f
                         shape = MuseShapeTokens.Album
                         clip = true
-                    },
+                    }
+                    .then(clickModifier),
                 shape = MuseShapeTokens.Album,
                 color = MaterialTheme.colorScheme.primaryContainer,
                 tonalElevation = 0.dp,
@@ -116,7 +134,11 @@ fun AlbumArtSection(song: Song, isPlaying: Boolean, modifier: Modifier = Modifie
                 AlbumArtwork(
                     artworkUri = targetSong.artworkUri,
                     placeholder = targetSong.title.take(1).uppercase(),
-                    contentDescription = "Album artwork for ${targetSong.title} by ${targetSong.artist}",
+                    contentDescription = stringResource(
+                        R.string.player_album_artwork_cd,
+                        targetSong.title,
+                        targetSong.artist
+                    ),
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -166,7 +188,7 @@ fun SongInfoSection(song: Song, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
-            if (targetSong.album.isNotBlank()) {
+            if (isDisplayableAlbum(targetSong.album)) {
                 Spacer(Modifier.height(AppSpacing.xxxs))
                 Text(
                     text = targetSong.album,

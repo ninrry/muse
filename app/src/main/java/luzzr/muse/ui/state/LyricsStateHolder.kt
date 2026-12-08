@@ -277,9 +277,6 @@ class LyricsStateHolder @Inject constructor(
         scope.launch {
             lyricsRepository.saveLyricsOffset(songId, 0L)
         }
-        currentSong?.let { song ->
-            scope.launch { metadataFileWriter.clearLyrics(song) }
-        }
     }
 
     override fun commitLyricsOffset(scope: CoroutineScope, song: Song) {

@@ -7,6 +7,8 @@ import io.mockk.mockk
 import io.mockk.verify
 import luzzr.muse.core.result.OperationError
 import luzzr.muse.core.result.OperationResult
+import luzzr.muse.domain.model.Album
+import luzzr.muse.domain.model.Artist
 import luzzr.muse.domain.model.MetadataResult
 import luzzr.muse.domain.model.Song
 import luzzr.muse.domain.repository.ArtworkRepository
@@ -39,6 +41,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -67,6 +70,10 @@ class LibraryViewModelTest {
     private val updateSongArtworkUseCase: UpdateSongArtworkUseCase = mockk(relaxed = true)
     private val deleteLyricsUseCase: DeleteLyricsUseCase = mockk(relaxed = true)
     private val refreshAlbumAndArtistTablesUseCase: RefreshAlbumAndArtistTablesUseCase = mockk(relaxed = true)
+    private val getAlbumsUseCase: GetAlbumsUseCase = mockk(relaxed = true)
+    private val getArtistsUseCase: GetArtistsUseCase = mockk(relaxed = true)
+    private val getSongsByAlbumUseCase: GetSongsByAlbumUseCase = mockk(relaxed = true)
+    private val getSongsByArtistUseCase: GetSongsByArtistUseCase = mockk(relaxed = true)
     private lateinit var viewModel: LibraryViewModel
 
     @Before
@@ -77,8 +84,6 @@ class LibraryViewModelTest {
         every { artworkRepository.coverGenerationCompleted } returns MutableSharedFlow()
         every { playbackController.state } returns MutableStateFlow(PlaybackState())
 
-        val getAlbumsUseCase: GetAlbumsUseCase = mockk(relaxed = true)
-        val getArtistsUseCase: GetArtistsUseCase = mockk(relaxed = true)
         coEvery { getAlbumsUseCase() } returns emptyList()
         coEvery { getArtistsUseCase() } returns emptyList()
         val textNormalizer: TextNormalizer = mockk()
@@ -99,8 +104,8 @@ class LibraryViewModelTest {
             editSongMetadataUseCase = mockk<EditSongMetadataUseCase>(relaxed = true),
             getAlbumsUseCase = getAlbumsUseCase,
             getArtistsUseCase = getArtistsUseCase,
-            getSongsByAlbumUseCase = mockk<GetSongsByAlbumUseCase>(relaxed = true),
-            getSongsByArtistUseCase = mockk<GetSongsByArtistUseCase>(relaxed = true),
+            getSongsByAlbumUseCase = getSongsByAlbumUseCase,
+            getSongsByArtistUseCase = getSongsByArtistUseCase,
             searchSongsUseCase = mockk<SearchSongsUseCase>(relaxed = true),
             applyMetadataUseCase = applyMetadataUseCase,
             updateSongArtworkUseCase = updateSongArtworkUseCase,
@@ -179,6 +184,7 @@ class LibraryViewModelTest {
         assertEquals(song, viewModel.metadataSong.value)
         assertEquals(UiText.Resource(CoreUiR.string.error_io), viewModel.metadataError.value)
         coVerify(exactly = 0) { deleteLyricsUseCase(any()) }
+        verify(exactly = 0) { clearLyricsCacheUseCase(any()) }
         verify(exactly = 0) { clearLyricsCacheUseCase() }
         coVerify(exactly = 0) { artworkRepository.downloadBytes(any()) }
         coVerify(exactly = 0) { updateSongArtworkUseCase(any(), any()) }
@@ -186,5 +192,92 @@ class LibraryViewModelTest {
 
         errorCollector.cancel()
         songCollector.cancel()
+    }
+
+    @Test
+    fun `filteredAlbums and filteredArtists update with query and restore when cleared`() = runTest(testDispatcher) {
+        val jayAlbum = Album(id = 1L, title = "叶惠美", artist = "周杰伦", songCount = 11)
+        val swiftAlbum = Album(id = 2L, title = "1989", artist = "Taylor Swift", songCount = 13)
+        val jayArtist = Artist(name = "周杰伦", songCount = 20, albumCount = 5)
+        val swiftArtist = Artist(name = "Taylor Swift", songCount = 15, albumCount = 3)
+        coEvery { getAlbumsUseCase() } returns listOf(jayAlbum, swiftAlbum)
+        coEvery { getArtistsUseCase() } returns listOf(jayArtist, swiftArtist)
+
+        val albumsCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.filteredAlbums.collect()
+        }
+        val artistsCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.filteredArtists.collect()
+        }
+
+        viewModel.refreshStats()
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(jayAlbum, swiftAlbum), viewModel.filteredAlbums.value)
+        assertEquals(listOf(jayArtist, swiftArtist), viewModel.filteredArtists.value)
+
+        viewModel.search("Swift")
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(swiftAlbum), viewModel.filteredAlbums.value)
+        assertEquals(listOf(swiftArtist), viewModel.filteredArtists.value)
+
+        viewModel.search("")
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(jayAlbum, swiftAlbum), viewModel.filteredAlbums.value)
+        assertEquals(listOf(jayArtist, swiftArtist), viewModel.filteredArtists.value)
+
+        albumsCollector.cancel()
+        artistsCollector.cancel()
+    }
+
+    @Test
+    fun `closeMetadataSheet cancels in-flight metadata search and preserves cleared state`() = runTest(testDispatcher) {
+        val song = Song(id = 10L, title = "夜曲", artist = "周杰伦")
+        val deferred = CompletableDeferred<List<MetadataResult>>()
+        val songCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.metadataSong.collect()
+        }
+        val resultsCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.metadataResults.collect()
+        }
+        coEvery { searchMetadataUseCase(song.title, song.artist, song.album) } coAnswers {
+            deferred.await()
+        }
+
+        viewModel.searchMetadata(song)
+        testScheduler.runCurrent()
+        assertEquals(song, viewModel.metadataSong.value)
+
+        viewModel.closeMetadataSheet()
+        testScheduler.runCurrent()
+        assertNull(viewModel.metadataSong.value)
+
+        deferred.complete(listOf(MetadataResult(title = "Stale", artist = "Wrong")))
+        testScheduler.advanceUntilIdle()
+
+        assertNull(viewModel.metadataSong.value)
+        assertEquals(emptyList<MetadataResult>(), viewModel.metadataResults.value)
+
+        songCollector.cancel()
+        resultsCollector.cancel()
+    }
+
+    @Test
+    fun `showAlbumSongs and showArtistSongs keep tablet detail selection mutually exclusive`() = runTest(testDispatcher) {
+        val album = Album(id = 1L, title = "范特西", artist = "周杰伦", songCount = 10)
+        val artist = Artist(name = "周杰伦", songCount = 20, albumCount = 5)
+        val albumSong = Song(id = 100L, title = "爱在西元前", artist = "周杰伦")
+        val artistSong = Song(id = 101L, title = "晴天", artist = "周杰伦")
+        coEvery { getSongsByAlbumUseCase(album.title) } returns listOf(albumSong)
+        coEvery { getSongsByArtistUseCase(artist.name) } returns listOf(artistSong)
+
+        viewModel.showAlbumSongs(album)
+        testScheduler.advanceUntilIdle()
+        assertEquals(album to listOf(albumSong), viewModel.albumDetail.value)
+        assertNull(viewModel.artistDetail.value)
+
+        viewModel.showArtistSongs(artist)
+        testScheduler.advanceUntilIdle()
+        assertNull(viewModel.albumDetail.value)
+        assertEquals(artist to listOf(artistSong), viewModel.artistDetail.value)
     }
 }

@@ -25,10 +25,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesomeMotion
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -197,7 +193,7 @@ fun ReadAlongShelfRoute(
             onDismiss = { showImportChooser = false },
             onPackage = {
                 showImportChooser = false
-                filePicker.launch(arrayOf("application/zip", "application/epub+zip", "application/octet-stream"))
+                filePicker.launch(arrayOf("*/*"))
             },
             onFolder = {
                 showImportChooser = false
@@ -207,7 +203,7 @@ fun ReadAlongShelfRoute(
     }
     if (showSort) {
         ChoiceDialog(
-            title = "书架排序",
+            title = stringResource(R.string.readalong_shelf_sort_title),
             current = sort,
             values = ReadAlongSortOrder.values().toList(),
             label = ::sortLabel,
@@ -249,7 +245,7 @@ private fun ShelfToolbar(sort: ReadAlongSortOrder, onSort: () -> Unit) {
     ) {
         AssistChip(
             onClick = onSort,
-            label = { Text("排序：${sortLabel(sort)}") },
+            label = { Text(stringResource(R.string.readalong_shelf_sort_label, sortLabel(sort))) },
             leadingIcon = { Icon(MuseIcons.Sort, null, Modifier.size(16.dp)) }
         )
     }

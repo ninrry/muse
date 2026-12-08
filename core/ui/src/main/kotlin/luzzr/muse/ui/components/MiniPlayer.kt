@@ -68,8 +68,10 @@ import luzzr.muse.ui.theme.MuseShapeTokens
 @Composable
 fun MiniPlayerProgressBar(progressProvider: () -> Float, isPlaying: Boolean, modifier: Modifier = Modifier) {
     // 直接采样，不做 120ms 二次平滑（避免 120Hz 拖尾）
-    var progress by remember { mutableFloatStateOf(progressProvider().coerceIn(0f, 1f)) }
-    LaunchedEffect(isPlaying) {
+    var progress by remember(progressProvider) {
+        mutableFloatStateOf(progressProvider().coerceIn(0f, 1f))
+    }
+    LaunchedEffect(isPlaying, progressProvider) {
         while (true) {
             withFrameNanos {
                 val next = progressProvider().coerceIn(0f, 1f)
@@ -118,6 +120,94 @@ fun MiniPlayer(
     shuffleMode: Boolean = false,
     onQueueClick: () -> Unit = {}
 ) {
+    MiniPlayerShell(
+        title = song.title,
+        subtitle = song.artist,
+        artworkUri = song.artworkUri,
+        isPlaying = isPlaying,
+        onTogglePlayPause = onTogglePlayPause,
+        onClick = onClick,
+        progressProvider = progressProvider,
+        modifier = modifier,
+        trailingBadge = if (shuffleMode) {
+            {
+                Icon(
+                    imageVector = MuseIcons.Shuffle,
+                    contentDescription = stringResource(R.string.ui_player_shuffle_active),
+                    modifier = Modifier.size(MuseDimens.IconSizeSmall),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(AppSpacing.xxs))
+            }
+        } else {
+            null
+        },
+        trailingAction = {
+            IconButton(
+                onClick = onQueueClick,
+                modifier = Modifier.size(MuseDimens.TouchTarget)
+            ) {
+                Icon(
+                    MuseIcons.Queue,
+                    contentDescription = stringResource(R.string.ui_player_queue),
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    )
+}
+
+@Composable
+fun ReadAlongMiniPlayer(
+    title: String,
+    subtitle: String,
+    coverUri: String?,
+    isPlaying: Boolean,
+    onTogglePlayPause: () -> Unit,
+    onStop: () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    progressProvider: () -> Float = { 0f }
+) {
+    MiniPlayerShell(
+        title = title,
+        subtitle = subtitle,
+        artworkUri = coverUri,
+        isPlaying = isPlaying,
+        onTogglePlayPause = onTogglePlayPause,
+        onClick = onClick,
+        progressProvider = progressProvider,
+        modifier = modifier,
+        trailingAction = {
+            IconButton(
+                onClick = onStop,
+                modifier = Modifier.size(MuseDimens.TouchTarget)
+            ) {
+                Icon(
+                    MuseIcons.Close,
+                    contentDescription = stringResource(R.string.ui_dialog_close),
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun MiniPlayerShell(
+    title: String,
+    subtitle: String,
+    artworkUri: String?,
+    isPlaying: Boolean,
+    onTogglePlayPause: () -> Unit,
+    onClick: () -> Unit,
+    progressProvider: () -> Float,
+    modifier: Modifier = Modifier,
+    trailingBadge: (@Composable () -> Unit)? = null,
+    trailingAction: @Composable () -> Unit
+) {
     val miniPlayerHeight = MuseDimens.adaptiveMiniPlayerHeight()
     val reduceMotion = LocalReduceMotion.current
     val cardInteraction = remember { MutableInteractionSource() }
@@ -165,8 +255,8 @@ fun MiniPlayer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AlbumArtThumbnail(
-                    artworkUri = song.artworkUri,
-                    placeholder = song.title.take(1).uppercase(),
+                    artworkUri = artworkUri,
+                    placeholder = title.take(1).uppercase(),
                     modifier = Modifier.size(MuseDimens.PlayerArtworkSmall)
                 )
 
@@ -177,7 +267,7 @@ fun MiniPlayer(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        song.title,
+                        title,
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.SemiBold
                         ),
@@ -185,7 +275,7 @@ fun MiniPlayer(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        song.artist,
+                        subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                         maxLines = 1,
@@ -193,15 +283,7 @@ fun MiniPlayer(
                     )
                 }
 
-                if (shuffleMode) {
-                    Icon(
-                        imageVector = MuseIcons.Shuffle,
-                        contentDescription = stringResource(R.string.ui_player_shuffle_active),
-                        modifier = Modifier.size(MuseDimens.IconSizeSmall),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(AppSpacing.xxs))
-                }
+                trailingBadge?.invoke()
 
                 Surface(
                     onClick = onTogglePlayPause,
@@ -227,17 +309,7 @@ fun MiniPlayer(
                     }
                 }
 
-                IconButton(
-                    onClick = onQueueClick,
-                    modifier = Modifier.size(MuseDimens.TouchTarget)
-                ) {
-                    Icon(
-                        MuseIcons.Queue,
-                        contentDescription = stringResource(R.string.ui_player_queue),
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                trailingAction()
             }
         }
     }

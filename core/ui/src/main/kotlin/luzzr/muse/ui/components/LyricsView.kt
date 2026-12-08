@@ -229,7 +229,9 @@ fun LyricsView(
                     lineStartMs = line.timestamp,
                     lineEndMs = lineEnd,
                     reduceMotion = reduceMotion,
-                    isPlaying = isPlaying
+                    isPlaying = isPlaying,
+                    isUserBrowsing = followState == LyricsFollowState.UserScrolling ||
+                        followState == LyricsFollowState.WaitingToResume
                 )
             }
 
@@ -288,15 +290,31 @@ fun LyricsView(
 }
 
 @Composable
-fun LyricsEmptyState(message: String, modifier: Modifier = Modifier) {
+fun LyricsEmptyState(message: String, modifier: Modifier = Modifier, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-            textAlign = TextAlign.Center,
+        androidx.compose.foundation.layout.Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(AppSpacing.xlg)
-        )
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                textAlign = TextAlign.Center
+            )
+            if (actionLabel != null && onAction != null) {
+                Spacer(Modifier.height(AppSpacing.md))
+                androidx.compose.material3.FilledTonalButton(
+                    onClick = onAction,
+                    shape = MuseShapeTokens.Pill
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
     }
 }
 

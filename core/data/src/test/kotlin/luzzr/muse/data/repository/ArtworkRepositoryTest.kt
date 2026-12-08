@@ -129,14 +129,45 @@ class ArtworkRepositoryTest {
     }
 
     @Test
-    fun `generateDefaultCoverForSong updates DAO on success`() = runTest {
-        val fileDir = java.io.File(System.getProperty("java.io.tmpdir"), "muse_test_${System.nanoTime()}")
-        every { context.filesDir } returns fileDir
-        try {
-            repository.generateDefaultCoverForSong(testSongs.value[0])
-        } finally {
-            fileDir.deleteRecursively()
-        }
+    fun `generateDefaultCoverForSong extracts embedded art without mutating physical audio file`() = runTest {
+        val physicalFile = temporaryFolder.newFile("physical_1.mp3")
+        val originalAudio = "immutable-audio-bytes".toByteArray()
+        physicalFile.writeBytes(originalAudio)
+        val embeddedArt = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0x09)
+        val song = testSongs.value[0].copy(filePath = physicalFile.absolutePath)
+        every { songRepository.songs } returns MutableStateFlow(listOf(song))
+        every { tagEditor.readArtwork(physicalFile.absolutePath, song.uri) } returns embeddedArt
+
+        val result = repository.generateDefaultCoverForSong(song)
+
+        assertTrue(result.isSuccess)
+        assertArrayEquals(originalAudio, physicalFile.readBytes())
+        verify(exactly = 0) { DefaultCoverGenerator.generate(any()) }
+        verify(exactly = 0) { tagEditor.writeArtworkResult(any(), any(), any()) }
+        coVerify(exactly = 1) { songDao.updateSongArtworkUri(song.id, any()) }
+    }
+
+    @Test
+    fun `generateMissingCovers preserves existing cache and never writes physical audio files`() = runTest {
+        val cachedSongFile = temporaryFolder.newFile("cached.mp3").apply { writeBytes("cached-audio".toByteArray()) }
+        val uncachedSongFile = temporaryFolder.newFile("uncached.mp3").apply { writeBytes("uncached-audio".toByteArray()) }
+        val cachedCoverDir = java.io.File(temporaryFolder.root, "covers").apply { mkdirs() }
+        val existingCache = java.io.File(cachedCoverDir, "muse_art_1.png").apply { writeBytes(byteArrayOf(7, 8, 9)) }
+        val s1 = Song(id = 1L, title = "Cached", artist = "A", uri = songUri, filePath = cachedSongFile.absolutePath)
+        val s2 = Song(id = 2L, title = "NoArt", artist = "B", uri = songUri, filePath = uncachedSongFile.absolutePath)
+        every { songRepository.songs } returns MutableStateFlow(listOf(s1, s2))
+        every { tagEditor.readArtwork(any(), any()) } returns null
+
+        val result = repository.generateMissingCovers()
+
+        assertTrue(result.isSuccess)
+        assertEquals(0, (result as OperationResult.Success).value)
+        assertArrayEquals(byteArrayOf(7, 8, 9), existingCache.readBytes())
+        assertArrayEquals("cached-audio".toByteArray(), cachedSongFile.readBytes())
+        assertArrayEquals("uncached-audio".toByteArray(), uncachedSongFile.readBytes())
+        verify(exactly = 0) { tagEditor.readArtwork(cachedSongFile.absolutePath, any()) }
+        verify(exactly = 0) { DefaultCoverGenerator.generate(any()) }
+        verify(exactly = 0) { tagEditor.writeArtworkResult(any(), any(), any()) }
     }
 
     @Test

@@ -1,11 +1,13 @@
 package luzzr.muse.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,12 +57,17 @@ fun MuseSelectionDock(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = MuseShapeTokens.Sheet,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        ),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(
                     start = AppSpacing.md,
                     end = AppSpacing.md,
@@ -89,7 +96,8 @@ fun MuseSelectionDock(
                 Text(
                     text = selectedLabel,
                     style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -124,7 +132,7 @@ fun MuseSelectionDock(
                     Spacer(Modifier.height(AppSpacing.xxs))
                     Text(
                         progressLabel,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.primary
                     )
                 }

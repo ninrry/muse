@@ -202,7 +202,7 @@ fun SleepTimerDialog(
                 Spacer(Modifier.height(AppSpacing.xs))
                 MusePrimaryActionTile(
                     label = stringResource(R.string.sleep_timer_start),
-                    icon = MuseIcons.Speed,
+                    icon = MuseIcons.Timer,
                     onClick = { onSelect(SleepTimerMode.CUSTOM, selectedMinutes) },
                     modifier = Modifier.fillMaxWidth()
                 )

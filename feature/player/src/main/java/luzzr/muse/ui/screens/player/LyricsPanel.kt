@@ -22,10 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +36,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,9 +84,10 @@ fun LyricsPanel(
     showSongHeader: Boolean = true,
     reduceMotion: Boolean = false,
     isPlaying: Boolean = true,
-    durationMs: Long = 0L
+    durationMs: Long = 0L,
+    isCalibrationMode: Boolean = false,
+    onCalibrationModeChange: (Boolean) -> Unit = {}
 ) {
-    var isCalibrationMode by rememberSaveable { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<UiText?>(null) }
     var lastActionTime by remember { mutableLongStateOf(0L) }
 
@@ -110,66 +106,7 @@ fun LyricsPanel(
             )
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.xxxs),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onSearchLyrics) {
-                Icon(
-                    imageVector = MuseIcons.Search,
-                    contentDescription = stringResource(R.string.lyrics_search_title),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            FilterChip(
-                selected = isCalibrationMode,
-                onClick = {
-                    if (isCalibrationMode) {
-                        onCommitLyricsOffset()
-                    }
-                    isCalibrationMode = !isCalibrationMode
-                },
-                label = {
-                    Text(
-                        text = stringResource(
-                            if (isCalibrationMode) {
-                                R.string.player_lyrics_calibration_active
-                            } else {
-                                R.string.player_lyrics_calibration
-                            }
-                        ),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = MuseIcons.Tune,
-                        contentDescription = stringResource(
-                            if (isCalibrationMode) {
-                                R.string.player_calibration_active
-                            } else {
-                                R.string.player_calibration_adjust
-                            }
-                        ),
-                        modifier = Modifier.size(14.dp)
-                    )
-                },
-                shape = MuseShapeTokens.Pill,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
-                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    iconColor = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                border = null
-            )
-        }
-
-        // 歌词区始终占满；校正/状态为浮层，不占用列表高度
+        // 歌词区始终占满；校正/状态为浮层，不占用列表高度（抓歌词与校正入口已收束进顶栏 ···）
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -197,7 +134,9 @@ fun LyricsPanel(
                 lyricsLoading -> LyricsLoadingState()
                 else -> {
                     LyricsEmptyState(
-                        message = lyricsError ?: stringResource(R.string.player_lyrics_empty)
+                        message = lyricsError ?: stringResource(R.string.player_lyrics_empty),
+                        actionLabel = stringResource(R.string.player_lyrics_fetch_cta),
+                        onAction = onSearchLyrics
                     )
                 }
             }
@@ -275,7 +214,7 @@ fun LyricsPanel(
                         },
                         onClose = {
                             onCommitLyricsOffset()
-                            isCalibrationMode = false
+                            onCalibrationModeChange(false)
                         }
                     )
                 }
@@ -301,6 +240,8 @@ private fun CompactCalibrationDock(currentOffsetMs: Long, onAdjust: (Long) -> Un
     val surface = MaterialTheme.colorScheme.surfaceContainerHigh
     val onVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
+
+    val displayOffsetMs = if (isDragging) sliderValue.toLong() else currentOffsetMs
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -330,21 +271,21 @@ private fun CompactCalibrationDock(currentOffsetMs: Long, onAdjust: (Long) -> Un
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (currentOffsetMs == 0L) {
+                        text = if (displayOffsetMs == 0L) {
                             stringResource(R.string.player_lyrics_not_corrected)
                         } else {
                             stringResource(R.string.player_lyrics_corrected)
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (currentOffsetMs == 0L) onVariant else primary,
+                        color = if (displayOffsetMs == 0L) onVariant else primary,
                         textAlign = TextAlign.Center,
                         maxLines = 1
                     )
                     Text(
-                        text = formatLyricsOffset(currentOffsetMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (currentOffsetMs == 0L) onVariant else primary,
+                        text = formatLyricsOffset(displayOffsetMs),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (displayOffsetMs == 0L) onVariant else primary,
                         maxLines = 1
                     )
                 }

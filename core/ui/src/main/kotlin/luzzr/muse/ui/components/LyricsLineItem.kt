@@ -1,10 +1,9 @@
 package luzzr.muse.ui.components
 
+import android.os.Build
 import android.os.SystemClock
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,8 +26,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -55,7 +57,6 @@ import luzzr.muse.domain.lyrics.LyricsTimeline
 import luzzr.muse.domain.model.LrcLine
 import luzzr.muse.domain.model.WordSegment
 import luzzr.muse.ui.R
-import luzzr.muse.ui.animation.MotionDuration
 import luzzr.muse.ui.animation.MotionLyrics
 import luzzr.muse.ui.theme.AppSpacing
 import luzzr.muse.ui.theme.MuseIcons
@@ -67,6 +68,7 @@ import kotlinx.coroutines.delay
  * 歌词行。当前行逐字填色与 [positionProvider] 同时钟，避免提前切行导致上色未完。
  */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 fun LyricsLineItem(
     text: String,
     isCurrent: Boolean,
@@ -81,7 +83,8 @@ fun LyricsLineItem(
     lineEndMs: Long = 0L,
     lyricsOffsetMs: Long = 0L,
     reduceMotion: Boolean = false,
-    isPlaying: Boolean = true
+    isPlaying: Boolean = true,
+    isUserBrowsing: Boolean = false
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
@@ -89,12 +92,14 @@ fun LyricsLineItem(
 
     val targetAlpha = when {
         isCurrent -> 1f
+        isUserBrowsing -> 0.86f
         depth == 1 -> 0.72f
         depth == 2 -> 0.52f
         else -> 0.36f
     }
     val targetScale = when {
         isCurrent -> 1f
+        isUserBrowsing -> 0.98f
         depth == 1 -> 0.97f
         depth == 2 -> 0.94f
         else -> 0.92f
@@ -119,17 +124,6 @@ fun LyricsLineItem(
         )
     }
 
-    val targetVerticalPadding = if (isCurrent) 12.dp else 8.dp
-    val animatedVerticalPadding by animateDpAsState(
-        targetValue = targetVerticalPadding,
-        animationSpec = if (reduceMotion) {
-            tween(0)
-        } else {
-            tween(MotionDuration.medium1, easing = FastOutSlowInEasing)
-        },
-        label = "vp"
-    )
-
     val interactionSource = remember { MutableInteractionSource() }
 
     val style = if (isCurrent) {
@@ -149,20 +143,31 @@ fun LyricsLineItem(
         )
     }
 
-    val textColor = when {
-        isCurrent -> primary
-        isPast -> onSurface
-        else -> onSurface
+    val targetBlur = when {
+        reduceMotion || isCurrent || isUserBrowsing || Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> 0.dp
+        depth == 1 -> 1.dp
+        depth == 2 -> 2.dp
+        else -> 3.dp
     }
+    val blurDp by animateDpAsState(targetValue = targetBlur, label = "lyric_blur")
+    val blurModifier = if (blurDp > 0.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Modifier.blur(radius = blurDp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+    } else {
+        Modifier
+    }
+
+    val textColor = if (isCurrent) primary else onSurface
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .then(blurModifier)
             .graphicsLayer {
                 scaleX = scaleState?.value ?: targetScale
                 scaleY = scaleState?.value ?: targetScale
                 alpha = alphaState?.value ?: targetAlpha
+                translationY = if (isCurrent && !reduceMotion) -2.dp.toPx() else 0f
             }
             .clickable(
                 interactionSource = interactionSource,
@@ -174,7 +179,7 @@ fun LyricsLineItem(
                 this.text = AnnotatedString(text)
                 role = Role.Button
             }
-            .padding(horizontal = AppSpacing.lg, vertical = animatedVerticalPadding),
+            .padding(horizontal = AppSpacing.lg, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         if (isCurrent) {
@@ -197,7 +202,7 @@ fun LyricsLineItem(
                 color = textColor,
                 style = style,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -302,7 +307,7 @@ private fun ActiveLyricText(
                 text = AnnotatedString(text),
                 style = style,
                 constraints = Constraints(maxWidth = maxWidthPx),
-                maxLines = 2,
+                maxLines = 4,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -365,13 +370,26 @@ private fun ActiveLyricText(
                         } else {
                             bounds.left + partialWidth
                         }
+                        val softBrush = if (direction == ResolvedTextDirection.Rtl) {
+                            Brush.horizontalGradient(
+                                colors = listOf(baseColor, fillColor),
+                                startX = (partialLeft + xOffset).coerceAtLeast(0f),
+                                endX = (partialRight + xOffset).coerceAtLeast(partialLeft + xOffset + 1f)
+                            )
+                        } else {
+                            Brush.horizontalGradient(
+                                colors = listOf(fillColor, baseColor),
+                                startX = (partialLeft + xOffset).coerceAtLeast(0f),
+                                endX = (partialRight + xOffset).coerceAtLeast(partialLeft + xOffset + 1f)
+                            )
+                        }
                         clipRect(
                             left = partialLeft + xOffset,
                             top = bounds.top,
                             right = partialRight + xOffset,
                             bottom = bounds.bottom
                         ) {
-                            drawText(measuredLayout, topLeft = Offset(xOffset, 0f), color = fillColor)
+                            drawText(measuredLayout, topLeft = Offset(xOffset, 0f), brush = softBrush)
                         }
                     }
                 }

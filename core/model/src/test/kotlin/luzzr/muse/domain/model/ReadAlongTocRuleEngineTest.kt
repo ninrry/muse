@@ -1,8 +1,11 @@
 package luzzr.muse.domain.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReadAlongTocRuleEngineTest {
@@ -27,5 +30,28 @@ class ReadAlongTocRuleEngineTest {
         assertEquals(true, ReadAlongTocRuleEngine.isLikelyHeading("任意标题", "h1"))
         assertEquals(true, ReadAlongTocRuleEngine.isLikelyHeading("Chapter 1", "h3"))
         assertEquals(false, ReadAlongTocRuleEngine.isLikelyHeading("普通段落", "p"))
+    }
+
+    @Test
+    fun `rejects ReDoS nested quantifiers, backreferences, and oversized patterns`() {
+        assertFalse(ReadAlongTocRuleEngine.isSafePattern("(a+)+$"))
+        assertFalse(ReadAlongTocRuleEngine.isSafePattern("(a|aa)+"))
+        assertFalse(ReadAlongTocRuleEngine.isSafePattern("a++"))
+        assertFalse(ReadAlongTocRuleEngine.isSafePattern("(a)\\1"))
+        assertFalse(ReadAlongTocRuleEngine.isSafePattern("a".repeat(201)))
+
+        // Unsafe custom list falls back to default rules rather than compiling
+        assertNotNull(ReadAlongTocRuleEngine.match("第一章 初见", listOf("(a+)+$")))
+        assertTrue(ReadAlongTocRuleEngine.defaultRules.all { ReadAlongTocRuleEngine.isSafePattern(it.pattern) })
+    }
+
+    @Test
+    fun `caps custom rules at 20 and reuses compiled regex cache`() {
+        val thirtyRules = (1..30).map { "^规则$it$" }
+        val firstCompile = ReadAlongTocRuleEngine.compile(thirtyRules)
+        val secondCompile = ReadAlongTocRuleEngine.compile(thirtyRules)
+
+        assertEquals(20, firstCompile.size)
+        assertSame(firstCompile, secondCompile)
     }
 }

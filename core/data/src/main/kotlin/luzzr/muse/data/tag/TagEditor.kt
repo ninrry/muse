@@ -1,7 +1,7 @@
 package luzzr.muse.data.tag
 
 import android.content.Context
-import android.net.Uri
+import androidx.core.net.toUri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import luzzr.muse.core.log.MuseLog
 import luzzr.muse.core.result.OperationError
@@ -39,7 +39,7 @@ class TagEditor @Inject constructor(
             TagOptionSingleton.getInstance().isPadNumbers = false
             TagOptionSingleton.getInstance().isWriteMp3GenresAsText = true
             TagOptionSingleton.getInstance().isWriteMp4GenresAsText = true
-        } catch (e: Throwable) {
+        } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
             MuseLog.w("TagEditor", "Failed to configure TagOptionSingleton", e)
         }
     }
@@ -76,33 +76,13 @@ class TagEditor @Inject constructor(
         val file = File(filePath)
         val ext = file.extension.lowercase()
 
-        // 1. Format-specific parsers with direct File access
-        if (file.exists() && file.canRead()) {
-            if (ext == "flac" || FlacMetadataParser.isFlacFile(file)) {
-                val meta = FlacMetadataParser.readMetadata(file)
-                if (meta != null && (meta.title != null || meta.artist != null || meta.album != null)) {
-                    return meta
-                }
-            }
-            if (ext in MP4_EXTENSIONS) {
-                val meta = Mp4MetadataAtomWriter.readMetadata(file)
-                if (meta != null && (meta.title != null || meta.artist != null || meta.album != null)) {
-                    return meta
-                }
-            }
-            if (ext in OGG_EXTENSIONS && OggOpusMetadataParser.isOggOpusFile(file)) {
-                val meta = OggOpusMetadataParser.readMetadata(file)
-                if (meta != null && (meta.title != null || meta.artist != null || meta.album != null)) {
-                    return meta
-                }
-            }
-        }
+        readMetadataFromNativeParsers(file, ext)?.let { return it }
 
-        // 2. Stream-based parsing via ContentResolver (Scoped Storage fallback)
+        // [ATT-10] Stream-based parsing via ContentResolver (Scoped Storage fallback)
         if (uriString != null) {
             try {
                 if (ext == "flac" || ext.isBlank()) {
-                    context.contentResolver.openInputStream(Uri.parse(uriString))?.use { input ->
+                    context.contentResolver.openInputStream(uriString.toUri())?.use { input ->
                         val meta = FlacMetadataParser.readMetadata(input)
                         if (meta != null && (meta.title != null || meta.artist != null || meta.album != null)) {
                             return meta
@@ -114,75 +94,72 @@ class TagEditor @Inject constructor(
         }
 
         // 3. JAudioTagger fallback with direct File
-        if (file.exists() && file.canRead()) {
-            try {
-                val audioFile = AudioFileIO.read(file)
-                if (audioFile is MP3File) {
-                    val v2: Tag? = audioFile.iD3v2Tag
-                    val v1: Tag? = audioFile.iD3v1Tag
-                    val title = v2?.getFirst(FieldKey.TITLE)?.ifBlank { null }
-                        ?: v1?.getFirst(FieldKey.TITLE)?.ifBlank { null }
-                    val artist = v2?.getFirst(FieldKey.ARTIST)?.ifBlank { null }
-                        ?: v1?.getFirst(FieldKey.ARTIST)?.ifBlank { null }
-                    val album = v2?.getFirst(FieldKey.ALBUM)?.ifBlank { null }
-                        ?: v1?.getFirst(FieldKey.ALBUM)?.ifBlank { null }
-                    val year = (v2?.getFirst(FieldKey.YEAR)?.ifBlank { null }
-                        ?: v1?.getFirst(FieldKey.YEAR)?.ifBlank { null })?.take(4)?.toIntOrNull()
-                    val genre = v2?.getFirst(FieldKey.GENRE)?.ifBlank { null }
-                        ?: v1?.getFirst(FieldKey.GENRE)?.ifBlank { null }
-                    val albumArtist = v2?.getFirst(FieldKey.ALBUM_ARTIST)?.ifBlank { null }
-                        ?: v1?.getFirst(FieldKey.ALBUM_ARTIST)?.ifBlank { null }
-                    val trackNumber = (v2?.getFirst(FieldKey.TRACK)?.ifBlank { null }
-                        ?: v1?.getFirst(FieldKey.TRACK)?.ifBlank { null })?.toIntOrNull()
-
-                    if (title != null || artist != null || album != null) {
-                        return FileMetadata(
-                            title = title,
-                            artist = artist,
-                            album = album,
-                            year = year,
-                            genre = genre,
-                            albumArtist = albumArtist,
-                            trackNumber = trackNumber
-                        )
-                    }
-                } else {
-                    val tag = audioFile.tag
-                    if (tag != null) {
-                        val title = tag.getFirst(FieldKey.TITLE).ifBlank { null }
-                        val artist = tag.getFirst(FieldKey.ARTIST).ifBlank { null }
-                        val album = tag.getFirst(FieldKey.ALBUM).ifBlank { null }
-                        val year = tag.getFirst(FieldKey.YEAR).ifBlank { null }?.take(4)?.toIntOrNull()
-                        val genre = tag.getFirst(FieldKey.GENRE).ifBlank { null }
-                        val albumArtist = tag.getFirst(FieldKey.ALBUM_ARTIST).ifBlank { null }
-                        val trackNumber = tag.getFirst(FieldKey.TRACK).ifBlank { null }?.toIntOrNull()
-
-                        if (title != null || artist != null || album != null) {
-                            return FileMetadata(
-                                title = title,
-                                artist = artist,
-                                album = album,
-                                year = year,
-                                genre = genre,
-                                albumArtist = albumArtist,
-                                trackNumber = trackNumber
-                            )
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                MuseLog.w("TagEditor", "Failed to read metadata from $filePath via JAudioTagger", e)
-            }
-        }
+        readMetadataFromJAudioTagger(file, filePath)?.let { return it }
 
         return readMetadataFromRetriever(filePath, uriString)
     }
 
-    private fun readMetadataFromRetriever(filePath: String, uriString: String? = null): FileMetadata? {
+    private fun readMetadataFromNativeParsers(file: File, ext: String): FileMetadata? {
+        if (!file.exists() || !file.canRead()) return null
+        val meta = when {
+            ext == "flac" || FlacMetadataParser.isFlacFile(file) -> FlacMetadataParser.readMetadata(file)
+            ext in MP4_EXTENSIONS -> Mp4MetadataAtomWriter.readMetadata(file)
+            ext in OGG_EXTENSIONS && OggOpusMetadataParser.isOggOpusFile(file) -> OggOpusMetadataParser.readMetadata(file)
+            else -> null
+        }
+        return meta?.takeIf { it.title != null || it.artist != null || it.album != null }
+    }
+
+    private fun readMetadataFromJAudioTagger(file: File, filePath: String): FileMetadata? {
+        if (!file.exists() || !file.canRead()) return null
         return try {
-            val retriever = android.media.MediaMetadataRetriever()
+            val audioFile = AudioFileIO.read(file)
+            if (audioFile is MP3File) {
+                val v2: Tag? = audioFile.iD3v2Tag
+                val v1: Tag? = audioFile.iD3v1Tag
+                val title = v2?.getFirst(FieldKey.TITLE)?.ifBlank { null }
+                    ?: v1?.getFirst(FieldKey.TITLE)?.ifBlank { null }
+                val artist = v2?.getFirst(FieldKey.ARTIST)?.ifBlank { null }
+                    ?: v1?.getFirst(FieldKey.ARTIST)?.ifBlank { null }
+                val album = v2?.getFirst(FieldKey.ALBUM)?.ifBlank { null }
+                    ?: v1?.getFirst(FieldKey.ALBUM)?.ifBlank { null }
+                val year = (
+                    v2?.getFirst(FieldKey.YEAR)?.ifBlank { null }
+                        ?: v1?.getFirst(FieldKey.YEAR)?.ifBlank { null }
+                    )?.take(4)?.toIntOrNull()
+                val genre = v2?.getFirst(FieldKey.GENRE)?.ifBlank { null }
+                    ?: v1?.getFirst(FieldKey.GENRE)?.ifBlank { null }
+                val albumArtist = v2?.getFirst(FieldKey.ALBUM_ARTIST)?.ifBlank { null }
+                    ?: v1?.getFirst(FieldKey.ALBUM_ARTIST)?.ifBlank { null }
+                val trackNumber = (
+                    v2?.getFirst(FieldKey.TRACK)?.ifBlank { null }
+                        ?: v1?.getFirst(FieldKey.TRACK)?.ifBlank { null }
+                    )?.toIntOrNull()
+                FileMetadata(title, artist, album, year, genre, albumArtist, trackNumber)
+                    .takeIf { it.title != null || it.artist != null || it.album != null }
+            } else {
+                val tag = audioFile.tag ?: return null
+                FileMetadata(
+                    title = tag.getFirst(FieldKey.TITLE).ifBlank { null },
+                    artist = tag.getFirst(FieldKey.ARTIST).ifBlank { null },
+                    album = tag.getFirst(FieldKey.ALBUM).ifBlank { null },
+                    year = tag.getFirst(FieldKey.YEAR).ifBlank { null }?.take(4)?.toIntOrNull(),
+                    genre = tag.getFirst(FieldKey.GENRE).ifBlank { null },
+                    albumArtist = tag.getFirst(FieldKey.ALBUM_ARTIST).ifBlank { null },
+                    trackNumber = tag.getFirst(FieldKey.TRACK).ifBlank { null }?.toIntOrNull()
+                ).takeIf { it.title != null || it.artist != null || it.album != null }
+            }
+        } catch (e: Exception) {
+            MuseLog.w("TagEditor", "Failed to read metadata from $filePath via JAudioTagger", e)
+            null
+        }
+    }
+
+    private fun readMetadataFromRetriever(filePath: String, uriString: String? = null): FileMetadata? {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
             if (uriString != null) {
-                retriever.setDataSource(context, Uri.parse(uriString))
+                retriever.setDataSource(context, uriString.toUri())
             } else {
                 val file = File(filePath)
                 if (!file.exists() || !file.canRead()) return null
@@ -197,7 +174,6 @@ class TagEditor @Inject constructor(
             val albumArtist = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.ifBlank { null }
             val track = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
                 ?.substringBefore('/')?.toIntOrNull()
-            runCatching { retriever.release() }
             if (title != null || artist != null || album != null) {
                 FileMetadata(
                     title = title,
@@ -213,6 +189,8 @@ class TagEditor @Inject constructor(
             }
         } catch (_: Throwable) {
             null
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 
@@ -243,7 +221,8 @@ class TagEditor @Inject constructor(
                     "aac" -> hasAacHeader(header, count)
                     "aiff", "aif" -> hasAiffHeader(header, count)
                     "ape" -> startsWithAscii(header, count, "MAC ")
-                    "dsf", "dff" -> startsWithAscii(header, count, "DSD ")
+                    "dsf" -> startsWithAscii(header, count, "DSD ")
+                    "dff" -> startsWithAscii(header, count, "FRM8")
                     else -> false
                 }
             }
@@ -332,26 +311,64 @@ class TagEditor @Inject constructor(
         artist: String? = null,
         album: String? = null,
         year: Int? = null,
-        genre: String? = null
+        genre: String? = null,
+        albumArtist: String? = null,
+        trackNumber: Int? = null
     ): OperationResult<Unit> {
         val file = File(filePath)
         val ext = file.extension.lowercase()
         if (ext == "flac" || FlacMetadataParser.isFlacFile(file)) {
-            return if (FlacMetadataParser.writeMetadata(file, file, title, artist, album, year, genre)) {
+            return if (
+                FlacMetadataParser.writeMetadata(
+                    inputFile = file,
+                    outputFile = file,
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    year = year,
+                    genre = genre,
+                    albumArtist = albumArtist,
+                    trackNumber = trackNumber
+                )
+            ) {
                 OperationResult.Success(Unit)
             } else {
                 OperationResult.Failure(OperationError.IO, "FLAC metadata write failed")
             }
         }
         if (ext in MP4_EXTENSIONS) {
-            return if (writeMp4MetadataFallback(filePath, title, artist, album, year, genre, Exception("Direct MP4 path"))) {
+            return if (
+                writeMp4MetadataFallback(
+                    filePath = filePath,
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    year = year,
+                    genre = genre,
+                    albumArtist = albumArtist,
+                    trackNumber = trackNumber,
+                    cause = Exception("Direct MP4 path")
+                )
+            ) {
                 OperationResult.Success(Unit)
             } else {
                 OperationResult.Failure(OperationError.IO, "MP4 metadata atom write failed")
             }
         }
         if (ext in OGG_EXTENSIONS && OggOpusMetadataParser.isOggOpusFile(file)) {
-            return if (OggOpusMetadataParser.writeMetadata(file, file, title, artist, album, year, genre)) {
+            return if (
+                OggOpusMetadataParser.writeMetadata(
+                    sourceFile = file,
+                    targetFile = file,
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    year = year,
+                    genre = genre,
+                    albumArtist = albumArtist,
+                    trackNumber = trackNumber
+                )
+            ) {
                 OperationResult.Success(Unit)
             } else {
                 OperationResult.Failure(OperationError.IO, "Ogg Opus metadata write failed")
@@ -383,13 +400,17 @@ class TagEditor @Inject constructor(
             album?.let { tag.setField(FieldKey.ALBUM, it) }
             year?.let { tag.setField(FieldKey.YEAR, it.toString()) }
             genre?.let { tag.setField(FieldKey.GENRE, it) }
+            albumArtist?.let { tag.setField(FieldKey.ALBUM_ARTIST, it) }
+            trackNumber?.takeIf { it > 0 }?.let { tag.setField(FieldKey.TRACK, it.toString()) }
 
             audioFile.commit()
             MuseLog.d("TagEditor", "commit successful")
             OperationResult.Success(Unit)
         } catch (e: NullPointerException) {
             val fileExt = File(filePath).extension.lowercase()
-            if (fileExt in MP4_EXTENSIONS && writeMp4MetadataFallback(filePath, title, artist, album, year, genre, e)) {
+            if (fileExt in MP4_EXTENSIONS &&
+                writeMp4MetadataFallback(filePath, title, artist, album, year, genre, albumArtist, trackNumber, e)
+            ) {
                 return OperationResult.Success(Unit)
             }
             MuseLog.e("TagEditor", "JAudioTagger NPE on $fileExt; refusing unsafe container patch", e)
@@ -402,7 +423,9 @@ class TagEditor @Inject constructor(
             OperationResult.Failure(OperationError.IO, e.message)
         } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
             val fileExt = File(filePath).extension.lowercase()
-            if (fileExt in MP4_EXTENSIONS && writeMp4MetadataFallback(filePath, title, artist, album, year, genre, e)) {
+            if (fileExt in MP4_EXTENSIONS &&
+                writeMp4MetadataFallback(filePath, title, artist, album, year, genre, albumArtist, trackNumber, e)
+            ) {
                 return OperationResult.Success(Unit)
             }
             MuseLog.e("TagEditor", "writeMetadata failed: ${e.message}", e)
@@ -417,6 +440,8 @@ class TagEditor @Inject constructor(
         album: String?,
         year: Int?,
         genre: String?,
+        albumArtist: String?,
+        trackNumber: Int?,
         cause: Throwable
     ): Boolean {
         MuseLog.w("TagEditor", "writeMetadata: using MP4 atom fallback for $filePath", cause)
@@ -426,7 +451,9 @@ class TagEditor @Inject constructor(
             artist = artist,
             album = album,
             year = year,
-            genre = genre
+            genre = genre,
+            albumArtist = albumArtist,
+            trackNumber = trackNumber
         )
     }
 
@@ -446,6 +473,20 @@ class TagEditor @Inject constructor(
                 OperationResult.Success(Unit)
             } else {
                 OperationResult.Failure(OperationError.IO, "FLAC lyrics write failed")
+            }
+        }
+        if (ext in MP4_EXTENSIONS) {
+            return if (Mp4MetadataAtomWriter.writeLyrics(file, file, lyricsLrc)) {
+                OperationResult.Success(Unit)
+            } else {
+                OperationResult.Failure(OperationError.IO, "MP4 lyrics write failed")
+            }
+        }
+        if (ext in OGG_EXTENSIONS && OggOpusMetadataParser.isOggOpusFile(file)) {
+            return if (OggOpusMetadataParser.writeLyrics(file, file, lyricsLrc)) {
+                OperationResult.Success(Unit)
+            } else {
+                OperationResult.Failure(OperationError.IO, "Ogg Opus lyrics write failed")
             }
         }
         return try {
@@ -481,6 +522,20 @@ class TagEditor @Inject constructor(
                 OperationResult.Failure(OperationError.IO, "FLAC lyrics delete failed")
             }
         }
+        if (ext in MP4_EXTENSIONS) {
+            return if (Mp4MetadataAtomWriter.writeLyrics(file, file, null)) {
+                OperationResult.Success(Unit)
+            } else {
+                OperationResult.Failure(OperationError.IO, "MP4 lyrics delete failed")
+            }
+        }
+        if (ext in OGG_EXTENSIONS && OggOpusMetadataParser.isOggOpusFile(file)) {
+            return if (OggOpusMetadataParser.writeLyrics(file, file, "")) {
+                OperationResult.Success(Unit)
+            } else {
+                OperationResult.Failure(OperationError.IO, "Ogg Opus lyrics delete failed")
+            }
+        }
         return try {
             val audioFile = AudioFileIO.read(file)
             val tag = getOrCreateWritableTag(audioFile)
@@ -512,7 +567,9 @@ class TagEditor @Inject constructor(
             artist = metadata.artist,
             album = metadata.album,
             year = metadata.year,
-            genre = metadata.genre
+            genre = metadata.genre,
+            albumArtist = metadata.albumArtist,
+            trackNumber = metadata.trackNumber
         )
     }
 
@@ -540,11 +597,11 @@ class TagEditor @Inject constructor(
             }
         }
 
-        // 2. Stream-based parsing via ContentResolver (Scoped Storage fallback)
+        // [ATT-10] Stream-based parsing via ContentResolver (Scoped Storage fallback)
         if (uriString != null) {
             try {
                 if (ext == "flac" || ext.isBlank()) {
-                    context.contentResolver.openInputStream(Uri.parse(uriString))?.use { input ->
+                    context.contentResolver.openInputStream(uriString.toUri())?.use { input ->
                         val art = FlacMetadataParser.readArtwork(input)
                         if (art != null && art.isNotEmpty()) return art
                     }
@@ -598,7 +655,12 @@ class TagEditor @Inject constructor(
                         return candidate.readBytes()
                     }
                     val candidateUpper = File(parentDir, "${name.uppercase()}.${ext.uppercase()}")
-                    if (candidateUpper.exists() && candidateUpper.isFile && candidateUpper.canRead() && candidateUpper.length() in 4L..(25 * 1024 * 1024L)) {
+                    val maxCoverBytes = 25 * 1024 * 1024L
+                    if (candidateUpper.exists() &&
+                        candidateUpper.isFile &&
+                        candidateUpper.canRead() &&
+                        candidateUpper.length() in 4L..maxCoverBytes
+                    ) {
                         return candidateUpper.readBytes()
                     }
                 }
@@ -610,20 +672,20 @@ class TagEditor @Inject constructor(
     }
 
     private fun readArtworkFromRetriever(filePath: String, uriString: String? = null): ByteArray? {
+        val retriever = android.media.MediaMetadataRetriever()
         return try {
-            val retriever = android.media.MediaMetadataRetriever()
             if (uriString != null) {
-                retriever.setDataSource(context, Uri.parse(uriString))
+                retriever.setDataSource(context, uriString.toUri())
             } else {
                 val file = File(filePath)
                 if (!file.exists() || !file.canRead()) return null
                 retriever.setDataSource(file.absolutePath)
             }
-            val pic = retriever.embeddedPicture
-            runCatching { retriever.release() }
-            pic
+            retriever.embeddedPicture
         } catch (_: Throwable) {
             null
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 
@@ -761,6 +823,13 @@ class TagEditor @Inject constructor(
                 OperationResult.Success(Unit)
             } else {
                 OperationResult.Failure(OperationError.IO, "MP4 cover artwork delete failed")
+            }
+        }
+        if (ext in OGG_EXTENSIONS && OggOpusMetadataParser.isOggOpusFile(file)) {
+            return if (OggOpusMetadataParser.writeArtwork(file, file, null, null)) {
+                OperationResult.Success(Unit)
+            } else {
+                OperationResult.Failure(OperationError.IO, "Ogg Opus cover artwork delete failed")
             }
         }
 

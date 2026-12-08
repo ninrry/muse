@@ -40,6 +40,8 @@
     <string name="readalong_shelf_stats_total">累计 %1$s</string>
     <string name="readalong_shelf_stats_streak">连续 %1$d 天</string>
     <string name="readalong_shelf_sort">排序</string>
+    <string name="readalong_shelf_sort_title">书架排序</string>
+    <string name="readalong_shelf_sort_label">排序：%s</string>
     <string name="readalong_shelf_filter">筛选</string>
 
     <string name="readalong_reader_title">有声书阅读</string>
@@ -49,17 +51,22 @@
     <string name="readalong_reader_toc_title">目录</string>
     <string name="readalong_reader_toc_empty">该书未提供目录，仅按章节顺序显示。</string>
     <string name="readalong_reader_settings_title">阅读设置</string>
-    <string name="readalong_reader_settings_font">字体大小</string>
-    <string name="readalong_reader_settings_line_height">行距</string>
+    <string name="readalong_reader_settings_font">字体大小 %1$d%%</string>
+    <string name="readalong_reader_settings_line_height">行距 %1$s</string>
     <string name="readalong_reader_settings_theme">主题</string>
     <string name="readalong_reader_settings_auto_follow">自动跟随当前文字</string>
-    <string name="readalong_reader_settings_speed">播放速度</string>
+    <string name="readalong_reader_settings_speed">播放速度 %1$s</string>
     <string name="readalong_reader_pager_mode">翻页模式</string>
     <string name="readalong_reader_pager_scroll">竖向滚动</string>
     <string name="readalong_reader_pager_paged">仿真翻页</string>
     <string name="readalong_reader_font_family">字体</string>
     <string name="readalong_reader_font_weight">字重</string>
-    <string name="readalong_reader_paragraph_spacing">段距</string>
+    <string name="readalong_reader_paragraph_spacing">段距 %1$s</string>
+    <string name="readalong_jump_mode_banner">点击或长按正文可跳转对应音频</string>
+    <string name="readalong_sleep_timer">定时</string>
+    <string name="readalong_sleep_timer_title">睡眠定时</string>
+    <string name="readalong_sleep_timer_off">关闭定时</string>
+    <string name="readalong_speed_badge">%1$sx</string>
     <string name="readalong_reader_search_hint">搜索本书</string>
     <string name="readalong_reader_search_no_results">没有匹配</string>
     <string name="readalong_reader_remaining_minutes">剩余 %1$d 分钟</string>

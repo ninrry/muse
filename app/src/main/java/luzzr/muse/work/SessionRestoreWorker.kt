@@ -25,12 +25,16 @@ class SessionRestoreWorker @AssistedInject constructor(
                 val songs = songRepository.loadFromDatabaseFast()
                 val savedSongs = ids.mapNotNull { id -> songs.find { it.id == id } }
                 if (savedSongs.isNotEmpty()) {
-                    // Restore session state (playlist + seek position) without starting playback
-                    // to avoid ForegroundServiceStartNotAllowedException on Android 12+ in background
+                    // Restore session state (playlist + seek position) silently without starting playback
+                    // or a foreground service on background launch.
                     val (savedIndex, savedPos) = playbackController.getSavedPlaybackInfo()
-                    playbackController.playSongs(savedSongs, savedIndex.coerceIn(0, savedSongs.size - 1))
-                    playbackController.seekTo(savedPos)
-                    // Don't auto-play; wait for user interaction
+                    playbackController.prepareRestoredSession(
+                        songs = savedSongs,
+                        startIndex = savedIndex.coerceIn(0, savedSongs.size - 1),
+                        positionMs = savedPos,
+                        shuffleEnabled = playbackController.getSavedShuffleMode(),
+                        repeatMode = playbackController.getSavedRepeatMode()
+                    )
                 }
             }
             Result.success()

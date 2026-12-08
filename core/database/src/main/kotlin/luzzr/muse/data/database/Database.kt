@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReadAlongMarkerEntity::class,
         MediaUsageEntity::class
     ],
-    version = 12,
+    version = 14,
     exportSchema = true
 )
 abstract class MuseDatabase : RoomDatabase() {
@@ -61,7 +61,9 @@ abstract class MuseDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12,
+                        MIGRATION_12_13,
+                        MIGRATION_13_14
                     )
                     .build().also { INSTANCE = it }
             }
@@ -314,6 +316,23 @@ abstract class MuseDatabase : RoomDatabase() {
                     """
                 )
             }
+        }
+
+        val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureReadAlongIndices(db)
+            }
+        }
+
+        val MIGRATION_13_14: Migration = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                ensureReadAlongIndices(db)
+            }
+        }
+
+        private fun ensureReadAlongIndices(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_readalong_annotations_book ON readalong_annotations(bookId)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_readalong_bookmarks_book ON readalong_bookmarks(bookId)")
         }
     }
 }

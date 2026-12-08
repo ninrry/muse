@@ -66,6 +66,7 @@ fun HomeRoute(
             isScanning = uiState.isScanning,
             scanProgress = uiState.scanProgress,
             currentSong = uiState.currentSong,
+            isAudioPlaying = uiState.isAudioPlaying,
             greeting = uiState.greeting,
             innerPadding = innerPadding,
             hasPermission = hasPermission,

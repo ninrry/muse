@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
@@ -34,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -49,11 +46,7 @@ import luzzr.muse.ui.theme.MuseIcons
 import luzzr.muse.ui.theme.MuseShapeTokens
 
 @Composable
-fun SectionHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null
-) {
+fun SectionHeader(title: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {
     Row(
         modifier = modifier.padding(
             start = AppSpacing.md,
@@ -83,10 +76,7 @@ fun SectionHeader(
 }
 
 @Composable
-fun SettingsGroupCard(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
+fun SettingsGroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     ElevatedCard(
         modifier = modifier
             .fillMaxWidth()
@@ -219,11 +209,7 @@ fun StatItem(value: String, label: String) {
 }
 
 @Composable
-fun StatBadge(
-    value: String,
-    label: String,
-    modifier: Modifier = Modifier
-) {
+fun StatBadge(value: String, label: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .background(
@@ -255,37 +241,7 @@ fun StatBadge(
 }
 
 @Composable
-fun FormatTagChip(
-    label: String,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .background(
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(8.dp)
-            )
-            .border(
-                width = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                shape = RoundedCornerShape(8.dp)
-            )
-            .padding(horizontal = AppSpacing.sm, vertical = AppSpacing.xxs)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSecondaryContainer
-        )
-    }
-}
-
-@Composable
-fun ThemeSelectionDialog(
-    currentMode: ThemeMode,
-    onSelectMode: (ThemeMode) -> Unit,
-    onDismiss: () -> Unit
-) {
+fun ThemeSelectionDialog(currentMode: ThemeMode, onSelectMode: (ThemeMode) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -343,4 +299,3 @@ fun ThemeSelectionDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     )
 }
-

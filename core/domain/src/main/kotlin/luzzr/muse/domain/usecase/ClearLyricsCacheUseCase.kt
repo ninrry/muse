@@ -10,4 +10,8 @@ class ClearLyricsCacheUseCase @Inject constructor(
     operator fun invoke() {
         fetchLyricsUseCase.clearCache()
     }
+
+    operator fun invoke(songId: Long) {
+        fetchLyricsUseCase.clearCache(songId)
+    }
 }

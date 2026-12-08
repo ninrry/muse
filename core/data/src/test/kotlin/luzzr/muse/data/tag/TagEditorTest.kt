@@ -1,8 +1,8 @@
 package luzzr.muse.data.tag
 
+import io.mockk.mockk
 import luzzr.muse.core.result.OperationError
 import luzzr.muse.core.result.OperationResult
-import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

@@ -9,7 +9,6 @@ import java.net.URLEncoder
 import java.util.Calendar
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 class MetadataFetcher(
@@ -242,7 +241,7 @@ class MetadataFetcher(
                     best.album.isBlank() ||
                         candidate.album.isBlank() ||
                         SearchMatch.normalize(candidate.album) == SearchMatch.normalize(best.album)
-                )
+                    )
             }?.coverUrl
         )
     }
@@ -321,8 +320,13 @@ class MetadataFetcher(
                 val primaryType = release.optJSONObject("release-group")?.optString("primary-type", "").orEmpty()
                 val isCompilation = primaryType.equals("Compilation", ignoreCase = true)
                 val status = release.optString("status", "")
+                val primaryTypeScore = when {
+                    primaryType.equals("Album", ignoreCase = true) -> 6
+                    primaryType.equals("Single", ignoreCase = true) -> 4
+                    else -> 0
+                }
                 val relScore = (if (coverUrl != null) 4 else 0) +
-                    (if (primaryType.equals("Album", ignoreCase = true)) 6 else if (primaryType.equals("Single", ignoreCase = true)) 4 else 0) +
+                    primaryTypeScore +
                     (if (isCompilation) -6 else 0) +
                     (if (status.equals("Official", ignoreCase = true)) 3 else 0) +
                     SearchMatch.albumPreferenceScore(queryAlbum, title) +

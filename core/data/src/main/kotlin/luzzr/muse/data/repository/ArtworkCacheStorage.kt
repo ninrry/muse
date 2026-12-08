@@ -10,7 +10,7 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 /**
- * Writes artwork without exposing a truncated destination file to image loaders.
+ * [ATT-09] Writes artwork without exposing a truncated destination file to image loaders.
  *
  * The content digest in the URI fragment does not change the file path, but it does
  * give Coil and StateFlow a new identity when the artwork bytes change.

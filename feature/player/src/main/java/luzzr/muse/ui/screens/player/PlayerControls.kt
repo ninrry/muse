@@ -22,11 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,7 +46,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import luzzr.muse.feature.player.R
 import luzzr.muse.media.PlaybackRepeatMode
-import luzzr.muse.media.SleepTimerMode
 import luzzr.muse.ui.animation.MotionDuration
 import luzzr.muse.ui.components.LocalReduceMotion
 import luzzr.muse.ui.components.MuseProgressSlider
@@ -70,14 +64,12 @@ fun PlaybackControls(
     isPlaying: Boolean,
     repeatMode: PlaybackRepeatMode,
     shuffleMode: Boolean,
-    sleepTimerMode: SleepTimerMode?,
-    sleepTimerRemaining: Long? = null,
     onSeek: (Long) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
     onCyclePlayMode: () -> Unit,
-    onShowSleepTimer: () -> Unit
+    onShowQueue: () -> Unit
 ) {
     val reduceMotion = LocalReduceMotion.current
     Column(modifier = modifier.fillMaxWidth()) {
@@ -99,6 +91,12 @@ fun PlaybackControls(
         var dragValue by remember { mutableFloatStateOf(sliderValue) }
         var sliderDragging by remember { mutableStateOf(false) }
 
+        LaunchedEffect(duration) {
+            sliderDragging = false
+        }
+
+        val displayedProgress = if (sliderDragging) (dragValue * duration).toLong() else progress
+
         Box(modifier = Modifier.fillMaxWidth()) {
             MuseProgressSlider(
                 value = if (sliderDragging) dragValue else sliderValue,
@@ -109,6 +107,9 @@ fun PlaybackControls(
                 onValueChangeFinished = {
                     sliderDragging = false
                     onSeek((dragValue * duration).toLong())
+                },
+                onValueChangeCancel = {
+                    sliderDragging = false
                 },
                 activeColor = MaterialTheme.colorScheme.primary,
                 inactiveColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
@@ -127,7 +128,7 @@ fun PlaybackControls(
                 ) {
                     Text(
                         text = formatTime((dragValue * duration).toLong()),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.padding(horizontal = MuseDimens.SpacingMedium, vertical = MuseDimens.SpacingTiny),
                         textAlign = TextAlign.Center
@@ -140,8 +141,14 @@ fun PlaybackControls(
             modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.xxs),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(formatTime(progress), style = MaterialTheme.typography.bodySmall)
-            Text(formatTime(duration), style = MaterialTheme.typography.bodySmall)
+            Text(
+                formatTime(displayedProgress),
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+            )
+            Text(
+                formatTime(duration),
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+            )
         }
 
         Spacer(Modifier.height(AppSpacing.xs))
@@ -259,31 +266,18 @@ fun PlaybackControls(
                 )
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IconButton(onClick = onShowSleepTimer) {
-                    Icon(
-                        MuseIcons.Speed,
-                        contentDescription = sleepTimerRemaining?.let {
-                            stringResource(R.string.player_sleep_timer_active, formatTime(it))
-                        } ?: stringResource(R.string.player_sleep_timer),
-                        tint = if (sleepTimerMode != null) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
-                }
-                AnimatedVisibility(
-                    visible = sleepTimerRemaining != null,
-                    enter = if (reduceMotion) EnterTransition.None else fadeIn(),
-                    exit = if (reduceMotion) ExitTransition.None else fadeOut()
-                ) {
-                    Text(
-                        text = formatTime(sleepTimerRemaining ?: 0L),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
+            val queueInteraction = remember { MutableInteractionSource() }
+            IconButton(
+                onClick = onShowQueue,
+                modifier = Modifier.pressScale(queueInteraction, 0.88f),
+                interactionSource = queueInteraction
+            ) {
+                Icon(
+                    imageVector = MuseIcons.Queue,
+                    contentDescription = stringResource(R.string.player_queue),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp)
+                )
             }
         }
     }

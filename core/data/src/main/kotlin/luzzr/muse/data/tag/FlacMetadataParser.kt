@@ -6,8 +6,12 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Base64
 import java.util.Locale
 
@@ -24,12 +28,9 @@ import java.util.Locale
 internal object FlacMetadataParser {
 
     private const val BLOCK_STREAMINFO = 0
-    private const val BLOCK_PADDING = 1
-    private const val BLOCK_APPLICATION = 2
-    private const val BLOCK_SEEKTABLE = 3
     private const val BLOCK_VORBIS_COMMENT = 4
-    private const val BLOCK_CUESHEET = 5
     private const val BLOCK_PICTURE = 6
+    const val MAX_METADATA_BLOCK_LENGTH = 0xFFFFFF
 
     data class FlacBlock(
         val isLast: Boolean,
@@ -51,19 +52,30 @@ internal object FlacMetadataParser {
 
     data class VorbisComments(
         val vendor: String,
-        val comments: LinkedHashMap<String, String>
+        val entries: MutableList<Pair<String, String>> = mutableListOf()
     ) {
+        constructor(vendor: String, comments: LinkedHashMap<String, String>) : this(
+            vendor = vendor,
+            entries = comments.entries.map { (k, v) -> k.uppercase(Locale.ROOT) to v }.toMutableList()
+        )
+
         fun get(key: String): String? {
             val upper = key.uppercase(Locale.ROOT)
-            return comments[upper]
+            return entries.firstOrNull { it.first.equals(upper, ignoreCase = true) }?.second
+        }
+
+        fun getAll(key: String): List<String> {
+            val upper = key.uppercase(Locale.ROOT)
+            return entries.filter { it.first.equals(upper, ignoreCase = true) }.map { it.second }
         }
 
         fun set(key: String, value: String?) {
             val upper = key.uppercase(Locale.ROOT)
-            if (value.isNullOrBlank()) {
-                comments.remove(upper)
-            } else {
-                comments[upper] = value
+            val firstIdx = entries.indexOfFirst { it.first.equals(upper, ignoreCase = true) }
+            entries.removeAll { it.first.equals(upper, ignoreCase = true) }
+            if (!value.isNullOrBlank()) {
+                val targetIdx = if (firstIdx >= 0) firstIdx.coerceAtMost(entries.size) else entries.size
+                entries.add(targetIdx, upper to value)
             }
         }
 
@@ -73,8 +85,8 @@ internal object FlacMetadataParser {
             writeInt32LE(out, vendorBytes.size)
             out.write(vendorBytes)
 
-            writeInt32LE(out, comments.size)
-            for ((k, v) in comments) {
+            writeInt32LE(out, entries.size)
+            for ((k, v) in entries) {
                 val commentBytes = "$k=$v".toByteArray(Charsets.UTF_8)
                 writeInt32LE(out, commentBytes.size)
                 out.write(commentBytes)
@@ -88,21 +100,21 @@ internal object FlacMetadataParser {
                 var offset = 0
                 val vendorLen = readInt32LE(data, offset)
                 offset += 4
-                if (vendorLen < 0 || offset + vendorLen > data.size) return null
+                if (vendorLen < 0 || vendorLen > data.size - offset) return null
                 val vendor = String(data, offset, vendorLen, Charsets.UTF_8)
                 offset += vendorLen
 
-                if (offset + 4 > data.size) return VorbisComments(vendor, LinkedHashMap())
+                if (offset + 4 > data.size) return VorbisComments(vendor)
                 val commentCount = readInt32LE(data, offset)
                 offset += 4
-                if (commentCount < 0) return VorbisComments(vendor, LinkedHashMap())
+                if (commentCount < 0) return VorbisComments(vendor)
 
-                val map = LinkedHashMap<String, String>()
+                val entries = mutableListOf<Pair<String, String>>()
                 for (i in 0 until commentCount) {
                     if (offset + 4 > data.size) break
                     val commentLen = readInt32LE(data, offset)
                     offset += 4
-                    if (commentLen < 0 || offset + commentLen > data.size) break
+                    if (commentLen < 0 || commentLen > data.size - offset) break
                     val commentStr = String(data, offset, commentLen, Charsets.UTF_8)
                     offset += commentLen
 
@@ -110,12 +122,10 @@ internal object FlacMetadataParser {
                     if (eqIdx > 0) {
                         val key = commentStr.substring(0, eqIdx).trim().uppercase(Locale.ROOT)
                         val value = commentStr.substring(eqIdx + 1).trim()
-                        if (!map.containsKey(key)) {
-                            map[key] = value
-                        }
+                        entries.add(key to value)
                     }
                 }
-                return VorbisComments(vendor, map)
+                return VorbisComments(vendor, entries)
             }
         }
     }
@@ -133,19 +143,35 @@ internal object FlacMetadataParser {
         return try {
             val buffered = if (input is BufferedInputStream) input else BufferedInputStream(input)
             buffered.mark(1024 * 64)
-            val header = ByteArray(10)
-            val read = buffered.read(header)
-            buffered.reset()
-            if (read < 4) return false
-            if (header[0] == 'f'.code.toByte() && header[1] == 'L'.code.toByte() &&
-                header[2] == 'a'.code.toByte() && header[3] == 'C'.code.toByte()
-            ) {
-                return true
+            try {
+                val header = ByteArray(10)
+                val read = readBytesFully(buffered, header, 0, 10)
+                if (read < 4) return false
+                if (header[0] == 'f'.code.toByte() && header[1] == 'L'.code.toByte() &&
+                    header[2] == 'a'.code.toByte() && header[3] == 'C'.code.toByte()
+                ) {
+                    return true
+                }
+                if (read >= 10 && header[0] == 'I'.code.toByte() && header[1] == 'D'.code.toByte() && header[2] == '3'.code.toByte()) {
+                    val b6 = header[6].toInt() and 0xFF
+                    val b7 = header[7].toInt() and 0xFF
+                    val b8 = header[8].toInt() and 0xFF
+                    val b9 = header[9].toInt() and 0xFF
+                    if ((b6 and 0x80) != 0 || (b7 and 0x80) != 0 || (b8 and 0x80) != 0 || (b9 and 0x80) != 0) {
+                        return false
+                    }
+                    val id3Size = (b6 shl 21) or (b7 shl 14) or (b8 shl 7) or b9
+                    val hasFooter = (header[5].toInt() and 0x10) != 0
+                    val totalSkip = id3Size.toLong() + if (hasFooter) 10L else 0L
+                    skipBytes(buffered, totalSkip)
+                    val magicCheck = ByteArray(4)
+                    return readBytesFully(buffered, magicCheck, 0, 4) == 4 &&
+                        String(magicCheck, Charsets.US_ASCII) == "fLaC"
+                }
+                false
+            } finally {
+                runCatching { buffered.reset() }
             }
-            if (read >= 10 && header[0] == 'I'.code.toByte() && header[1] == 'D'.code.toByte() && header[2] == '3'.code.toByte()) {
-                return true
-            }
-            false
         } catch (_: Exception) {
             false
         }
@@ -242,9 +268,9 @@ internal object FlacMetadataParser {
             val vorbisIdx = updatedBlocks.indexOfFirst { it.blockType == BLOCK_VORBIS_COMMENT }
 
             val currentComments = if (vorbisIdx >= 0) {
-                VorbisComments.parse(updatedBlocks[vorbisIdx].data) ?: VorbisComments("Muse", LinkedHashMap())
+                VorbisComments.parse(updatedBlocks[vorbisIdx].data) ?: VorbisComments("Muse")
             } else {
-                VorbisComments("Muse", LinkedHashMap())
+                VorbisComments("Muse")
             }
 
             title?.let { currentComments.set("TITLE", it) }
@@ -285,12 +311,7 @@ internal object FlacMetadataParser {
         }
     }
 
-    fun writeArtwork(
-        inputFile: File,
-        outputFile: File,
-        artworkBytes: ByteArray?,
-        mimeType: String? = "image/jpeg"
-    ): Boolean {
+    fun writeArtwork(inputFile: File, outputFile: File, artworkBytes: ByteArray?, mimeType: String? = "image/jpeg"): Boolean {
         if (!inputFile.exists() || !inputFile.canRead()) return false
         return try {
             val structure = readFullFlacStructure(inputFile) ?: return false
@@ -452,12 +473,17 @@ internal object FlacMetadataParser {
 
         if (header[0] == 'I'.code.toByte() && header[1] == 'D'.code.toByte() && header[2] == '3'.code.toByte()) {
             // Skip ID3v2 header
-            readBytesFully(buffered, header, 4, 6)
-            val id3Len = ((header[6].toInt() and 0x7F) shl 21) or
-                ((header[7].toInt() and 0x7F) shl 14) or
-                ((header[8].toInt() and 0x7F) shl 7) or
-                (header[9].toInt() and 0x7F)
-            skipBytes(buffered, id3Len.toLong())
+            if (readBytesFully(buffered, header, 4, 6) < 6) return null
+            val b6 = header[6].toInt() and 0xFF
+            val b7 = header[7].toInt() and 0xFF
+            val b8 = header[8].toInt() and 0xFF
+            val b9 = header[9].toInt() and 0xFF
+            if ((b6 and 0x80) != 0 || (b7 and 0x80) != 0 || (b8 and 0x80) != 0 || (b9 and 0x80) != 0) {
+                return null
+            }
+            val id3Len = (b6 shl 21) or (b7 shl 14) or (b8 shl 7) or b9
+            val hasFooter = (header[5].toInt() and 0x10) != 0
+            skipBytes(buffered, id3Len.toLong() + if (hasFooter) 10L else 0L)
 
             val magicCheck = ByteArray(4)
             if (readBytesFully(buffered, magicCheck, 0, 4) != 4 ||
@@ -550,8 +576,13 @@ internal object FlacMetadataParser {
         blocks: List<FlacBlock>,
         audioFrameOffset: Long
     ): Boolean {
-        val sameFile = inputFile.canonicalPath == outputFile.canonicalPath
-        val targetTemp = File(outputFile.parentFile, "${outputFile.name}.tmp_${System.currentTimeMillis()}")
+        for (block in blocks) {
+            if (block.length < 0 || block.length > MAX_METADATA_BLOCK_LENGTH || block.data.size != block.length) {
+                MuseLog.e("FlacMetadataParser", "FLAC block length out of 24-bit range: ${block.length}")
+                return false
+            }
+        }
+        val targetTemp = File(outputFile.parentFile, "${outputFile.name}.tmp_${System.nanoTime()}")
 
         try {
             FileOutputStream(targetTemp).use { out ->
@@ -576,27 +607,51 @@ internal object FlacMetadataParser {
                         out.write(buffer, 0, read)
                     }
                 }
+                out.flush()
+                out.fd.sync()
             }
 
-            if (sameFile) {
-                if (inputFile.delete() && targetTemp.renameTo(inputFile)) {
-                    return true
-                }
-                FileInputStream(targetTemp).use { input ->
-                    FileOutputStream(inputFile).use { output ->
-                        input.copyTo(output)
-                    }
-                }
-                targetTemp.delete()
-                return true
-            } else {
-                if (outputFile.exists()) outputFile.delete()
-                return targetTemp.renameTo(outputFile)
-            }
+            return moveIntoPlace(targetTemp, outputFile)
         } catch (e: Exception) {
             MuseLog.e("FlacMetadataParser", "writeFlacFile failed", e)
             if (targetTemp.exists()) targetTemp.delete()
             return false
+        }
+    }
+
+    private fun moveIntoPlace(staged: File, destination: File): Boolean {
+        return try {
+            try {
+                Files.move(
+                    staged.toPath(),
+                    destination.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(
+                    staged.toPath(),
+                    destination.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+            true
+        } catch (_: IOException) {
+            try {
+                FileInputStream(staged).use { input ->
+                    FileOutputStream(destination).use { output ->
+                        input.copyTo(output)
+                        output.flush()
+                        output.fd.sync()
+                    }
+                }
+                staged.delete()
+                true
+            } catch (e: Exception) {
+                MuseLog.e("FlacMetadataParser", "moveIntoPlace fallback failed", e)
+                if (staged.exists()) staged.delete()
+                false
+            }
         }
     }
 
@@ -611,11 +666,16 @@ internal object FlacMetadataParser {
             return 0L
         }
         if (read >= 10 && header[0] == 'I'.code.toByte() && header[1] == 'D'.code.toByte() && header[2] == '3'.code.toByte()) {
-            val id3Len = ((header[6].toInt() and 0x7F) shl 21) or
-                ((header[7].toInt() and 0x7F) shl 14) or
-                ((header[8].toInt() and 0x7F) shl 7) or
-                (header[9].toInt() and 0x7F)
-            val flacOffset = 10L + id3Len
+            val b6 = header[6].toInt() and 0xFF
+            val b7 = header[7].toInt() and 0xFF
+            val b8 = header[8].toInt() and 0xFF
+            val b9 = header[9].toInt() and 0xFF
+            if ((b6 and 0x80) != 0 || (b7 and 0x80) != 0 || (b8 and 0x80) != 0 || (b9 and 0x80) != 0) {
+                return -1L
+            }
+            val id3Len = (b6 shl 21) or (b7 shl 14) or (b8 shl 7) or b9
+            val hasFooter = (header[5].toInt() and 0x10) != 0
+            val flacOffset = 10L + id3Len + if (hasFooter) 10L else 0L
             raf.seek(flacOffset)
             val check = ByteArray(4)
             if (raf.read(check) == 4 && String(check, Charsets.US_ASCII) == "fLaC") {

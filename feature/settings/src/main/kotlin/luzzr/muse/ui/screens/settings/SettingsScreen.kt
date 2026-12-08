@@ -1,8 +1,13 @@
 package luzzr.muse.ui.screens.settings
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,8 +15,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,26 +31,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -58,12 +58,13 @@ import luzzr.muse.domain.model.ScanStats
 import luzzr.muse.domain.model.Song
 import luzzr.muse.domain.preferences.ThemeMode
 import luzzr.muse.feature.settings.R
+import luzzr.muse.ui.animation.MotionDuration
+import luzzr.muse.ui.components.LocalReduceMotion
 import luzzr.muse.ui.haptic.pressScale
-import luzzr.muse.ui.screens.settings.components.FormatTagChip
+import luzzr.muse.ui.screens.settings.components.DashboardSection
 import luzzr.muse.ui.screens.settings.components.SectionHeader
 import luzzr.muse.ui.screens.settings.components.SettingItem
 import luzzr.muse.ui.screens.settings.components.SettingsGroupCard
-import luzzr.muse.ui.screens.settings.components.StatBadge
 import luzzr.muse.ui.screens.settings.components.StatItem
 import luzzr.muse.ui.screens.settings.components.ThemeSelectionDialog
 import luzzr.muse.ui.theme.AppSpacing
@@ -72,9 +73,7 @@ import luzzr.muse.ui.theme.MuseIcons
 import luzzr.muse.ui.theme.MuseShapeTokens
 import luzzr.muse.ui.theme.WindowSize
 import luzzr.muse.ui.theme.currentWindowSize
-import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     isScanning: Boolean,
@@ -236,12 +235,6 @@ private fun SettingsTopHeader() {
             ),
             color = MaterialTheme.colorScheme.onBackground
         )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = stringResource(R.string.settings_subtitle),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -380,9 +373,12 @@ private fun LibrarySection(
                 )
             } else {
                 Icon(
-                    MuseIcons.SkipNext,
+                    MuseIcons.ChevronDown,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { rotationZ = -90f }
                 )
             }
         }
@@ -421,47 +417,127 @@ private fun LibrarySection(
 
     Spacer(Modifier.height(AppSpacing.xxs))
 
+    val missingCount = listOf(
+        snapshot.audio,
+        snapshot.fullFileAccess,
+        snapshot.notifications
+    ).count { it == PermissionStatus.MISSING }
+    var permissionsExpanded by remember(missingCount > 0) { mutableStateOf(missingCount > 0) }
+    val reduceMotion = LocalReduceMotion.current
+
     SettingsGroupCard {
-        Text(
-            stringResource(R.string.settings_permissions_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(AppSpacing.sm))
-        PermissionItem(
-            icon = MuseIcons.Library,
-            title = stringResource(R.string.settings_audio_permission),
-            subtitle = stringResource(R.string.settings_audio_permission_description),
-            status = snapshot.audio,
-            onRequest = onRequestAudioPermission
-        )
-        HorizontalDivider(Modifier.padding(vertical = AppSpacing.xs))
-        PermissionItem(
-            icon = MuseIcons.CheckCircle,
-            title = stringResource(R.string.settings_file_permission),
-            subtitle = stringResource(R.string.settings_file_permission_description),
-            status = snapshot.fullFileAccess,
-            onRequest = onRequestFullFileAccess
-        )
-        HorizontalDivider(Modifier.padding(vertical = AppSpacing.xs))
-        PermissionItem(
-            icon = MuseIcons.Tune,
-            title = stringResource(R.string.settings_notification_permission),
-            subtitle = stringResource(R.string.settings_notification_permission_description),
-            status = snapshot.notifications,
-            onRequest = onRequestNotificationPermission
-        )
-        Spacer(Modifier.height(AppSpacing.xs))
-        FilledTonalButton(
-            onClick = onRefreshPermissions,
+        Row(
             modifier = Modifier
-                .align(Alignment.End)
-                .heightIn(min = MuseDimens.TouchTarget),
-            shape = MuseShapeTokens.Pill
+                .fillMaxWidth()
+                .heightIn(min = MuseDimens.TouchTarget)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { permissionsExpanded = !permissionsExpanded }
+                .padding(vertical = AppSpacing.xxs),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(MuseIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(AppSpacing.md))
-            Spacer(Modifier.width(AppSpacing.xxs))
-            Text(stringResource(R.string.settings_permission_recheck))
+            Icon(
+                MuseIcons.CheckCircle,
+                contentDescription = null,
+                tint = if (missingCount == 0) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+                modifier = Modifier.size(AppSpacing.lg)
+            )
+            Spacer(Modifier.width(AppSpacing.md))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_permissions),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                )
+                Text(
+                    text = if (missingCount == 0) {
+                        stringResource(R.string.settings_permissions_all_ready)
+                    } else {
+                        stringResource(R.string.settings_permissions_missing_count, missingCount)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (missingCount == 0) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    }
+                )
+            }
+            Icon(
+                MuseIcons.ChevronDown,
+                contentDescription = stringResource(
+                    if (permissionsExpanded) {
+                        R.string.settings_permissions_collapse
+                    } else {
+                        R.string.settings_permissions_expand
+                    }
+                ),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { rotationZ = if (permissionsExpanded) 180f else 0f }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = permissionsExpanded,
+            enter = if (reduceMotion) {
+                EnterTransition.None
+            } else {
+                expandVertically(tween(MotionDuration.medium1)) + fadeIn(tween(MotionDuration.medium1))
+            },
+            exit = if (reduceMotion) {
+                ExitTransition.None
+            } else {
+                shrinkVertically(tween(MotionDuration.short)) + fadeOut(tween(MotionDuration.short))
+            }
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(AppSpacing.sm))
+                Text(
+                    stringResource(R.string.settings_permissions_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(AppSpacing.sm))
+                PermissionItem(
+                    icon = MuseIcons.Library,
+                    title = stringResource(R.string.settings_audio_permission),
+                    subtitle = stringResource(R.string.settings_audio_permission_description),
+                    status = snapshot.audio,
+                    onRequest = onRequestAudioPermission
+                )
+                HorizontalDivider(Modifier.padding(vertical = AppSpacing.xs))
+                PermissionItem(
+                    icon = MuseIcons.CheckCircle,
+                    title = stringResource(R.string.settings_file_permission),
+                    subtitle = stringResource(R.string.settings_file_permission_description),
+                    status = snapshot.fullFileAccess,
+                    onRequest = onRequestFullFileAccess
+                )
+                HorizontalDivider(Modifier.padding(vertical = AppSpacing.xs))
+                PermissionItem(
+                    icon = MuseIcons.Tune,
+                    title = stringResource(R.string.settings_notification_permission),
+                    subtitle = stringResource(R.string.settings_notification_permission_description),
+                    status = snapshot.notifications,
+                    onRequest = onRequestNotificationPermission
+                )
+                Spacer(Modifier.height(AppSpacing.xs))
+                FilledTonalButton(
+                    onClick = onRefreshPermissions,
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .heightIn(min = MuseDimens.TouchTarget),
+                    shape = MuseShapeTokens.Pill
+                ) {
+                    Icon(MuseIcons.CheckCircle, contentDescription = null, modifier = Modifier.size(AppSpacing.md))
+                    Spacer(Modifier.width(AppSpacing.xxs))
+                    Text(stringResource(R.string.settings_permission_recheck))
+                }
+            }
         }
     }
 }
@@ -533,196 +609,8 @@ private fun PermissionStatusLabel(text: String) {
 }
 
 // -------------------------------------------------------------
-// Group 3: 数据仪表盘与体检
+// Group 3: 关于与支持
 // -------------------------------------------------------------
-@Composable
-private fun DashboardSection(
-    songs: List<Song>,
-    musicStats: MusicUsageStats,
-    readAlongStats: ReadAlongUsageStats,
-    audioHealthProgress: AudioHealthProgress?,
-    onCheckAudioHealth: () -> Unit,
-    onDismissAudioHealthResult: () -> Unit
-) {
-    SectionHeader(
-        title = stringResource(R.string.settings_group_dashboard),
-        icon = MuseIcons.GraphicEq
-    )
-
-    // 1. 曲库总览徽章卡
-    SettingsGroupCard {
-        Text(
-            stringResource(R.string.settings_stats),
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(Modifier.height(AppSpacing.sm))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
-        ) {
-            StatBadge("${songs.size}", stringResource(R.string.settings_songs), Modifier.weight(1f))
-            StatBadge("${songs.distinctBy { it.album }.size}", stringResource(R.string.settings_albums), Modifier.weight(1f))
-            StatBadge("${songs.distinctBy { it.artist }.size}", stringResource(R.string.settings_artists), Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(AppSpacing.xs))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
-        ) {
-            val totalDuration = songs.sumOf { it.duration }
-            val hours = totalDuration / 3_600_000
-            val minutes = (totalDuration % 3_600_000) / 60_000
-            val durationText = if (hours > 0) {
-                stringResource(R.string.settings_hours_minutes, hours.toInt(), minutes.toInt())
-            } else {
-                stringResource(R.string.settings_minutes, minutes.toInt())
-            }
-            StatBadge(durationText, stringResource(R.string.settings_duration), Modifier.weight(1f))
-            StatBadge(formatStorage(songs.sumOf { it.size }), stringResource(R.string.settings_storage), Modifier.weight(1f))
-        }
-    }
-
-    Spacer(Modifier.height(AppSpacing.xxs))
-
-    // 2. 收听与阅读时长 Tab 卡片
-    var selectedTab by remember { mutableIntStateOf(0) }
-    SettingsGroupCard {
-        SecondaryTabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp))
-        ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text(stringResource(R.string.settings_tab_music)) }
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text(stringResource(R.string.settings_tab_readalong)) }
-            )
-        }
-        Spacer(Modifier.height(AppSpacing.md))
-        if (selectedTab == 0) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                StatItem(formatUsageDuration(musicStats.totalListenedMs), stringResource(R.string.settings_music_total_listened))
-                StatItem(formatUsageDuration(musicStats.todayListenedMs), stringResource(R.string.settings_music_today_listened))
-            }
-            Spacer(Modifier.height(AppSpacing.sm))
-            HorizontalDivider()
-            Spacer(Modifier.height(AppSpacing.sm))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                StatItem("${musicStats.playCount}", stringResource(R.string.settings_music_play_count))
-                StatItem("${musicStats.listenedSongCount}", stringResource(R.string.settings_music_listened_songs))
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                StatItem(formatUsageDuration(readAlongStats.totalReadMs), stringResource(R.string.settings_readalong_total_read))
-                StatItem(formatUsageDuration(readAlongStats.todayReadMs), stringResource(R.string.settings_readalong_today_read))
-            }
-            Spacer(Modifier.height(AppSpacing.sm))
-            HorizontalDivider()
-            Spacer(Modifier.height(AppSpacing.sm))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                StatItem(formatUsageDuration(readAlongStats.weekReadMs), stringResource(R.string.settings_readalong_week_read))
-                StatItem(formatUsageDuration(readAlongStats.totalListenedMs), stringResource(R.string.settings_readalong_total_listened))
-            }
-        }
-    }
-
-    Spacer(Modifier.height(AppSpacing.xxs))
-
-    // 3. 音频健康体检卡
-    AudioHealthSection(audioHealthProgress, onCheckAudioHealth, onDismissAudioHealthResult)
-}
-
-@Composable
-private fun AudioHealthSection(progress: AudioHealthProgress?, onCheck: () -> Unit, onDismissResult: () -> Unit) {
-    SettingsGroupCard {
-        Text(
-            stringResource(R.string.settings_audio_health_title),
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            stringResource(R.string.settings_audio_health_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(AppSpacing.sm))
-        when {
-            progress == null -> {
-                FilledTonalButton(
-                    onClick = onCheck,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MuseShapeTokens.Pill
-                ) {
-                    Icon(MuseIcons.Radar, contentDescription = null, modifier = Modifier.size(AppSpacing.md))
-                    Spacer(Modifier.width(AppSpacing.xxs))
-                    Text(stringResource(R.string.settings_audio_health_button))
-                }
-            }
-            !progress.isFinished -> {
-                Text(
-                    stringResource(
-                        R.string.settings_audio_health_progress,
-                        progress.current,
-                        progress.total
-                    ),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                LinearProgressIndicator(
-                    progress = { progress.current.toFloat() / progress.total.coerceAtLeast(1) },
-                    modifier = Modifier.fillMaxWidth().padding(top = AppSpacing.xs)
-                )
-            }
-            else -> {
-                Text(
-                    stringResource(
-                        R.string.settings_audio_health_done,
-                        progress.healthy,
-                        progress.damaged,
-                        progress.missing,
-                        progress.unsupported
-                    ),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-                )
-                val problemCount = progress.damaged + progress.missing + progress.unsupported
-                if (problemCount > 0) {
-                    Spacer(Modifier.height(AppSpacing.xs))
-                    Text(
-                        stringResource(R.string.settings_audio_health_advice),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    progress.examples.forEach { example ->
-                        Text(
-                            "• $example",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(Modifier.height(AppSpacing.sm))
-                FilledTonalButton(
-                    onClick = onDismissResult,
-                    modifier = Modifier.align(Alignment.End),
-                    shape = MuseShapeTokens.Pill
-                ) {
-                    Text(stringResource(R.string.settings_close))
-                }
-            }
-        }
-    }
-}
-
-// -------------------------------------------------------------
-// Group 4: 关于与支持
-// -------------------------------------------------------------
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AboutSection() {
     SectionHeader(
@@ -730,28 +618,7 @@ private fun AboutSection() {
         icon = MuseIcons.CheckCircle
     )
 
-    // 支持音频格式 Chip 流
-    SettingsGroupCard {
-        Text(
-            stringResource(R.string.settings_formats),
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-        )
-        Spacer(Modifier.height(AppSpacing.xs))
-        val formats = listOf("MP3", "FLAC", "M4A", "AAC", "Opus", "WAV", "ALAC", "OGG", "APE", "AIFF", "DSD", "WMA")
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.xxs),
-            verticalArrangement = Arrangement.spacedBy(AppSpacing.xxs)
-        ) {
-            formats.forEach { format ->
-                FormatTagChip(label = format)
-            }
-        }
-    }
-
-    Spacer(Modifier.height(AppSpacing.xxs))
-
-    // 应用信息卡
+    // 应用信息卡（含精简支持格式说明）
     SettingsGroupCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -792,24 +659,17 @@ private fun AboutSection() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        HorizontalDivider(Modifier.padding(vertical = AppSpacing.sm))
+        Text(
+            stringResource(R.string.settings_formats),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            stringResource(R.string.settings_formats_list),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+        )
     }
 }
-
-private fun formatUsageDuration(durationMs: Long): String {
-    val minutes = durationMs / 60_000L
-    val hours = minutes / 60L
-    return when {
-        hours > 0L -> "${hours}小时${minutes % 60L}分钟"
-        durationMs > 0L && minutes == 0L -> "不足1分钟"
-        else -> "${minutes}分钟"
-    }
-}
-
-private fun formatStorage(bytes: Long): String = when {
-    bytes <= 0 -> "0 B"
-    bytes >= 1_073_741_824 -> String.format(Locale.getDefault(), "%.1f GB", bytes / 1_073_741_824.0)
-    bytes >= 1_048_576 -> String.format(Locale.getDefault(), "%.1f MB", bytes / 1_048_576.0)
-    bytes >= 1_024 -> String.format(Locale.getDefault(), "%.1f KB", bytes / 1_024.0)
-    else -> "$bytes B"
-}
-

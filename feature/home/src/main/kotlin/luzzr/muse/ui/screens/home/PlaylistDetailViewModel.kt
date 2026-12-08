@@ -4,18 +4,25 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import luzzr.muse.core.log.MuseLog
+import luzzr.muse.core.result.OperationResult
 import luzzr.muse.domain.model.Playlist
 import luzzr.muse.domain.model.Song
 import luzzr.muse.domain.repository.PlaylistRepository
+import luzzr.muse.feature.home.R
 import luzzr.muse.media.PlaybackActionController
 import luzzr.muse.media.PlaybackController
+import luzzr.muse.ui.state.UiText
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -23,7 +30,8 @@ data class PlaylistDetailUiState(
     val playlist: Playlist? = null,
     val songs: List<Song> = emptyList(),
     val isLoading: Boolean = true,
-    val currentSong: Song? = null
+    val currentSong: Song? = null,
+    val isAudioPlaying: Boolean = false
 )
 
 sealed interface PlaylistDetailUiEvent {
@@ -38,7 +46,7 @@ sealed interface PlaylistDetailUiEvent {
 
 sealed interface PlaylistDetailUiEffect {
     data object NavigateBack : PlaylistDetailUiEffect
-    data class ShowMessage(val message: String) : PlaylistDetailUiEffect
+    data class ShowMessage(val message: UiText) : PlaylistDetailUiEffect
 }
 
 @HiltViewModel
@@ -49,7 +57,7 @@ class PlaylistDetailViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _playlistId = MutableStateFlow<Long?>(null)
-    private val playlistId: Long get() = _playlistId.value ?: 0L
+    private var loadJob: Job? = null
 
     private val _uiState = MutableStateFlow(PlaylistDetailUiState())
     val uiState: StateFlow<PlaylistDetailUiState> = _uiState.asStateFlow()
@@ -57,15 +65,18 @@ class PlaylistDetailViewModel @Inject constructor(
     private val _uiEffect = MutableSharedFlow<PlaylistDetailUiEffect>(extraBufferCapacity = 1)
     val uiEffect: SharedFlow<PlaylistDetailUiEffect> = _uiEffect.asSharedFlow()
 
-    fun loadPlaylist(id: Long) {
-        _playlistId.value = id
-        loadPlaylistData()
+    init {
         observeCurrentSong()
     }
 
-    private fun loadPlaylistData() {
-        val id = _playlistId.value ?: return
-        viewModelScope.launch {
+    fun loadPlaylist(id: Long) {
+        _playlistId.value = id
+        loadPlaylistData(id)
+    }
+
+    private fun loadPlaylistData(id: Long) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
 
             val playlist = playlistRepository.getPlaylist(id)
@@ -79,9 +90,12 @@ class PlaylistDetailViewModel @Inject constructor(
 
     private fun observeCurrentSong() {
         viewModelScope.launch {
-            playbackController.state.collect { state ->
-                _uiState.update { it.copy(currentSong = state.currentSong) }
-            }
+            playbackController.state
+                .map { it.currentSong to it.isPlaying }
+                .distinctUntilChanged()
+                .collect { (song, playing) ->
+                    _uiState.update { it.copy(currentSong = song, isAudioPlaying = playing) }
+                }
         }
     }
 
@@ -128,15 +142,17 @@ class PlaylistDetailViewModel @Inject constructor(
                     updatedAt = System.currentTimeMillis()
                 )
                 val result = playlistRepository.updatePlaylist(updated)
-                if (result is luzzr.muse.core.result.OperationResult.Success) {
+                if (result is OperationResult.Success) {
                     _uiState.update { it.copy(playlist = updated) }
-                    _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage("歌单已更新"))
+                    _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage(UiText.Resource(R.string.playlist_updated)))
                 } else {
-                    _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage("更新失败"))
+                    _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage(UiText.Resource(R.string.playlist_update_failed)))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 MuseLog.e(TAG, "Failed to update playlist", e)
-                _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage("更新失败"))
+                _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage(UiText.Resource(R.string.playlist_update_failed)))
             }
         }
     }
@@ -146,14 +162,16 @@ class PlaylistDetailViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val result = playlistRepository.deletePlaylist(playlistId)
-                if (result is luzzr.muse.core.result.OperationResult.Success) {
+                if (result is OperationResult.Success) {
                     _uiEffect.emit(PlaylistDetailUiEffect.NavigateBack)
                 } else {
-                    _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage("删除失败"))
+                    _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage(UiText.Resource(R.string.playlist_delete_failed)))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 MuseLog.e(TAG, "Failed to delete playlist", e)
-                _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage("删除失败"))
+                _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage(UiText.Resource(R.string.playlist_delete_failed)))
             }
         }
     }
@@ -167,15 +185,17 @@ class PlaylistDetailViewModel @Inject constructor(
                     updatedAt = System.currentTimeMillis()
                 )
                 val result = playlistRepository.updatePlaylist(updated)
-                if (result is luzzr.muse.core.result.OperationResult.Success) {
+                if (result is OperationResult.Success) {
                     _uiState.update { it.copy(playlist = updated) }
-                    _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage("封面已更新"))
+                    _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage(UiText.Resource(R.string.playlist_cover_updated)))
                 } else {
-                    _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage("封面更新失败"))
+                    _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage(UiText.Resource(R.string.playlist_cover_update_failed)))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 MuseLog.e(TAG, "Failed to update playlist artwork", e)
-                _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage("封面更新失败"))
+                _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage(UiText.Resource(R.string.playlist_cover_update_failed)))
             }
         }
     }
@@ -185,10 +205,12 @@ class PlaylistDetailViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 playlistRepository.removeSongFromPlaylist(playlistId, songId)
-                _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage("已从歌单移除"))
+                _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage(UiText.Resource(R.string.playlist_song_removed)))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 MuseLog.e(TAG, "Failed to remove song from playlist", e)
-                _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage("移除失败"))
+                _uiEffect.emit(PlaylistDetailUiEffect.ShowMessage(UiText.Resource(R.string.playlist_song_remove_failed)))
             }
         }
     }

@@ -189,4 +189,22 @@ class LyricsStateHolderTest {
         assertEquals(originalTimestamps, holder.lyrics.value.map { it.timestamp })
         coVerify { lyricsRepository.saveLyricsOffset(1L, 500L) }
     }
+
+    @Test
+    fun `resetLyricsOffset resets db offset without deleting embedded file lyrics`() = testScope.runTest {
+        coEvery { lyricsRepository.loadLyrics(1L) } returns (
+            "[00:00.000]第一行\n[00:05.000]第二行" to null
+            )
+        coEvery { lyricsRepository.loadLyricsOffset(1L) } returns 750L
+        every { restoreLyricsCacheUseCase(any(), any()) } returns Unit
+        holder.loadLyrics(testSong)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        holder.resetLyricsOffset(testScope, 1L)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(0L, holder.lyricsOffsetMs.value)
+        coVerify(exactly = 1) { lyricsRepository.saveLyricsOffset(1L, 0L) }
+        coVerify(exactly = 0) { metadataFileWriter.clearLyrics(any()) }
+    }
 }

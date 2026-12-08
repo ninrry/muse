@@ -25,6 +25,7 @@ class MuseApp : Application(), Configuration.Provider, coil.ImageLoaderFactory {
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
 
+    // [ATT-11] Custom WorkManager configuration paired with manifest initializer removal for HiltWorkerFactory.
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)

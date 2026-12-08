@@ -116,7 +116,12 @@ class MigrationTest {
                 MuseDatabase.MIGRATION_5_6,
                 MuseDatabase.MIGRATION_6_7,
                 MuseDatabase.MIGRATION_7_8,
-                MuseDatabase.MIGRATION_8_9
+                MuseDatabase.MIGRATION_8_9,
+                MuseDatabase.MIGRATION_9_10,
+                MuseDatabase.MIGRATION_10_11,
+                MuseDatabase.MIGRATION_11_12,
+                MuseDatabase.MIGRATION_12_13,
+                MuseDatabase.MIGRATION_13_14
             )
             .build()
             .apply {
@@ -198,5 +203,101 @@ class MigrationTest {
             assertEquals("", cursor.getString(1))
             assertEquals(null, cursor.getString(2))
         }
+        db.close()
+    }
+
+    @Test
+    @Throws(IOException::class)
+    fun migrate9To13PreservesReadAlongAndIndices() {
+        var db = helper.createDatabase(testDb, 9)
+        db.execSQL(
+            """
+            INSERT INTO readalong_books (
+                id, title, author, epubPath, packageRoot, coverPath, chaptersJson,
+                tocJson, sourceFingerprint, synchronized, createdAt, updatedAt
+            ) VALUES (
+                'book-9', 'Title', 'Author', '/tmp/book.epub', '/tmp/root', NULL, '[]',
+                '[]', 'fp', 1, 1, 1
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO readalong_progress (
+                bookId, chapterIndex, chapterId, audioPositionMs, textLocator, characterIndex,
+                scrollProgress, playbackSpeed, fontScale, lineHeightScale, theme, autoFollow,
+                totalListenedMs, lastReadAt, lastListenedAt, completed
+            ) VALUES (
+                'book-9', 0, 'ch001', 250, NULL, 12, 0.25, 1.0, 1.0, 1.6, 'PAPER', 1, 5000, 10, 10, 0
+            )
+            """.trimIndent()
+        )
+        db.close()
+
+        db = helper.runMigrationsAndValidate(
+            testDb,
+            13,
+            true,
+            MuseDatabase.MIGRATION_9_10,
+            MuseDatabase.MIGRATION_10_11,
+            MuseDatabase.MIGRATION_11_12,
+            MuseDatabase.MIGRATION_12_13
+        )
+        db.query("SELECT title FROM readalong_books WHERE id = 'book-9'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("Title", cursor.getString(0))
+        }
+        db.query("SELECT pageProgress FROM readalong_progress WHERE bookId = 'book-9'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0.0, cursor.getDouble(0), 0.0001)
+        }
+        db.query(
+            """
+            SELECT name FROM sqlite_master
+            WHERE type = 'index'
+              AND name IN ('index_readalong_annotations_book', 'index_readalong_bookmarks_book')
+            """.trimIndent()
+        ).use { cursor ->
+            assertEquals(2, cursor.count)
+        }
+        db.close()
+    }
+
+    @Test
+    @Throws(IOException::class)
+    fun migrate12To13AddsMissingReadAlongIndices() {
+        var db = helper.createDatabase(testDb, 12)
+        db.close()
+
+        db = helper.runMigrationsAndValidate(testDb, 13, true, MuseDatabase.MIGRATION_12_13)
+        db.query(
+            """
+            SELECT name FROM sqlite_master
+            WHERE type = 'index'
+              AND name IN ('index_readalong_annotations_book', 'index_readalong_bookmarks_book')
+            """.trimIndent()
+        ).use { cursor ->
+            assertEquals(2, cursor.count)
+        }
+        db.close()
+    }
+
+    @Test
+    @Throws(IOException::class)
+    fun migrate13To14PreservesReadAlongIndices() {
+        var db = helper.createDatabase(testDb, 13)
+        db.close()
+
+        db = helper.runMigrationsAndValidate(testDb, 14, true, MuseDatabase.MIGRATION_13_14)
+        db.query(
+            """
+            SELECT name FROM sqlite_master
+            WHERE type = 'index'
+              AND name IN ('index_readalong_annotations_book', 'index_readalong_bookmarks_book')
+            """.trimIndent()
+        ).use { cursor ->
+            assertEquals(2, cursor.count)
+        }
+        db.close()
     }
 }

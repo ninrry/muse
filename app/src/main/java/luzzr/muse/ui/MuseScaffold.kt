@@ -1,11 +1,17 @@
 package luzzr.muse.ui
 
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -26,9 +32,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,14 +49,18 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import luzzr.muse.MainViewModel
 import luzzr.muse.R
+import luzzr.muse.media.ActiveAudioChannel
+import luzzr.muse.ui.animation.MotionDuration
 import luzzr.muse.ui.animation.MotionMiniPlayer
 import luzzr.muse.ui.animation.MotionNav
 import luzzr.muse.ui.components.LocalReduceMotion
 import luzzr.muse.ui.components.MiniPlayer
+import luzzr.muse.ui.components.ReadAlongMiniPlayer
 import luzzr.muse.ui.navigation.Screen
 import luzzr.muse.ui.theme.MuseDimens
 import luzzr.muse.ui.theme.MuseIcons
 import luzzr.muse.ui.theme.MuseShapeTokens
+import java.io.File
 
 data class NavItem(
     val screen: Screen,
@@ -75,15 +88,36 @@ fun MuseScaffold(
     val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val progressProvider = remember(viewModel) { { viewModel.progressRatio() } }
+    val readAlongState by viewModel.readAlongState.collectAsStateWithLifecycle()
+    val lastActiveAudioChannel by viewModel.lastActiveAudioChannel.collectAsStateWithLifecycle()
+    val readAlongProgressProvider = remember(viewModel) { { viewModel.readAlongProgressRatio() } }
     val shuffleMode by viewModel.shuffleMode.collectAsStateWithLifecycle()
     val isAudiobookVisible by viewModel.isAudiobookVisible.collectAsStateWithLifecycle()
+    val hasMusic = currentSong != null
+    val hasReadAlong = readAlongState.bookId != null && readAlongState.currentChapterId != null
+    val showReadAlongMiniPlayer = when {
+        readAlongState.isPlaying && hasReadAlong -> true
+        isPlaying && hasMusic -> false
+        lastActiveAudioChannel == ActiveAudioChannel.READ_ALONG && hasReadAlong -> true
+        hasMusic -> false
+        hasReadAlong -> true
+        else -> false
+    }
+    val showMiniPlayer = (showReadAlongMiniPlayer && hasReadAlong) || (!showReadAlongMiniPlayer && hasMusic)
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
     val isPlayerScreen = Screen.Player.isPlayerRoute(currentDestination?.route)
     val isReadAlongScreen = Screen.ReadAlong.isReadAlongRoute(currentDestination?.route)
     val reduceMotion = LocalReduceMotion.current
+    var isBottomChromeHidden by remember { mutableStateOf(false) }
     val visibleNavItems = remember(isAudiobookVisible) {
         navItems.filter { it.screen != Screen.Audiobook || isAudiobookVisible }
+    }
+
+    LaunchedEffect(currentDestination?.route) {
+        if (currentDestination?.route != Screen.Library.route) {
+            isBottomChromeHidden = false
+        }
     }
 
     LaunchedEffect(isAudiobookVisible, currentDestination?.route) {
@@ -95,65 +129,135 @@ fun MuseScaffold(
         }
     }
 
+    val showBottomChrome = !isPlayerScreen && !isReadAlongScreen && !isBottomChromeHidden
+    val bgColor = MaterialTheme.colorScheme.background
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(bgColor)
     ) {
         // 主界面内容贯通延伸至底层
         MuseNavHost(
             navController = navController,
-            innerPadding = PaddingValues(bottom = if (isPlayerScreen || isReadAlongScreen) 0.dp else 140.dp),
+            innerPadding = PaddingValues(bottom = if (showBottomChrome) 140.dp else 0.dp),
             hasAudioPermission = hasAudioPermission,
             hasNotificationPermission = hasNotificationPermission,
             onRequestPermission = onRequestPermission,
             onRequestNotificationPermission = onRequestNotificationPermission,
-            showAudiobook = isAudiobookVisible
+            showAudiobook = isAudiobookVisible,
+            onBottomChromeHiddenChange = { isBottomChromeHidden = it }
         )
 
+        // 底部背景羽化渐变隔离层：防止列表文字直接穿透悬浮胶囊边缘产生视觉杂讯
+        AnimatedVisibility(
+            visible = showBottomChrome,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(MotionDuration.medium1)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(MotionDuration.short)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .height(104.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.45f to bgColor.copy(alpha = 0.72f),
+                            1f to bgColor.copy(alpha = 0.96f)
+                        )
+                    )
+            )
+        }
+
         // 真正透光纯图标悬浮式底部导航胶囊 (True Floating Icon-Only Navigation Bar)
-        if (!isPlayerScreen && !isReadAlongScreen) {
+        AnimatedVisibility(
+            visible = showBottomChrome,
+            enter = if (reduceMotion) {
+                EnterTransition.None
+            } else {
+                slideInVertically(tween(MotionDuration.medium2)) { it } + fadeIn(tween(MotionDuration.medium1))
+            },
+            exit = if (reduceMotion) {
+                ExitTransition.None
+            } else {
+                slideOutVertically(tween(MotionDuration.short)) { it } + fadeOut(tween(MotionDuration.short))
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(start = 28.dp, end = 28.dp, bottom = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 AnimatedVisibility(
-                    visible = currentSong != null,
+                    visible = showMiniPlayer,
                     enter = if (reduceMotion) EnterTransition.None else MotionMiniPlayer.slideIn + MotionMiniPlayer.fadeIn,
                     exit = if (reduceMotion) ExitTransition.None else MotionMiniPlayer.slideOut + MotionMiniPlayer.fadeOut
                 ) {
-                    currentSong?.let { song ->
-                        MiniPlayer(
-                            song = song,
-                            isPlaying = isPlaying,
-                            progressProvider = progressProvider,
-                            shuffleMode = shuffleMode,
-                            onTogglePlayPause = { viewModel.togglePlayPause() },
-                            onClick = {
-                                navController.navigate(Screen.Player.route) {
-                                    launchSingleTop = true
+                    if (showReadAlongMiniPlayer && hasReadAlong) {
+                        val bookId = readAlongState.bookId
+                        if (bookId != null) {
+                            val title = readAlongState.bookTitle.ifBlank {
+                                stringResource(R.string.nav_audiobook)
+                            }
+                            val subtitle = readAlongState.chapterTitle.ifBlank {
+                                stringResource(R.string.readalong_miniplayer_subtitle)
+                            }
+                            val coverUri = remember(readAlongState.coverPath) {
+                                readAlongState.coverPath?.takeIf { it.isNotBlank() }?.let { path ->
+                                    if (path.startsWith("/")) Uri.fromFile(File(path)).toString() else path
                                 }
-                            },
-                            onQueueClick = {
-                                navController.navigate(Screen.Player.QUEUE_ROUTE) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
+                            }
+                            ReadAlongMiniPlayer(
+                                title = title,
+                                subtitle = subtitle,
+                                coverUri = coverUri,
+                                isPlaying = readAlongState.isPlaying,
+                                progressProvider = readAlongProgressProvider,
+                                onTogglePlayPause = { viewModel.toggleReadAlongPlayPause() },
+                                onStop = { viewModel.stopReadAlong() },
+                                onClick = {
+                                    navController.navigate(Screen.ReadAlong.createRoute(bookId)) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
+                    } else {
+                        currentSong?.let { song ->
+                            MiniPlayer(
+                                song = song,
+                                isPlaying = isPlaying,
+                                progressProvider = progressProvider,
+                                shuffleMode = shuffleMode,
+                                onTogglePlayPause = { viewModel.togglePlayPause() },
+                                onClick = {
+                                    navController.navigate(Screen.Player.route) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                onQueueClick = {
+                                    navController.navigate(Screen.Player.QUEUE_ROUTE) {
+                                        launchSingleTop = true
+                                    }
+                                },
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
                     }
                 }
 
                 // 悬浮透光半透明纯图标胶囊卡片容器
                 Surface(
                     shape = MuseShapeTokens.Pill,
-                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f),
+                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
                     border = BorderStroke(
                         width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                     ),
                     shadowElevation = 0.dp,
                     tonalElevation = 0.dp,

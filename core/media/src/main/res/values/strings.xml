@@ -7,5 +7,8 @@
     <string name="player_prev">上一首</string>
     <string name="notification_channel_name">音乐播放</string>
     <string name="notification_channel_desc">显示当前播放的音乐和控制按钮</string>
+    <string name="readalong_notification_channel_name">同步阅读</string>
+    <string name="readalong_notification_channel_desc">显示当前同步阅读进度和控制按钮</string>
+    <string name="readalong_default_title">同步阅读</string>
     <string name="lyrics_empty_hint">暂无歌词</string>
 </resources>

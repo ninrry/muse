@@ -28,7 +28,7 @@ Muse 使用 Jetpack Compose 构建界面，以 Media3 驱动后台播放，并�
 - 支持系统媒体控件、通知栏和锁屏控制
 - 播放队列、随机播放、单曲循环与列表循环
 - 自定义时长、快捷预设和“播完本首”睡眠定时
-- 从网易云音乐、酷狗音乐和酷我音乐搜索歌词
+- 从 QQ 音乐、网易云音乐、LRCLIB、酷狗音乐和酷我音乐搜索歌词（含 lyrics.ovh 兜底）
 - 自动匹配歌曲目录及常用歌词目录中的本地 LRC，并在歌名、歌手一致时优先使用
 - 支持从歌词操作面板手动选择 `.lrc` 文件，文件选择器会直接过滤其他格式
 - 支持普通 LRC、逐字歌词与卡拉 OK 填色
@@ -49,14 +49,15 @@ Muse 使用 Jetpack Compose 构建界面，以 Media3 驱动后台播放，并�
 ## 支持的音频格式
 
 | 格式 | 播放 | 标签读写 | 内嵌封面 |
-| --- | :---: | :---: | :---: |
+| :--- | :---: | :---: | :---: |
 | MP3 | ✓ | ✓ | ✓ |
 | FLAC | ✓ | ✓ | ✓ |
 | OGG / Opus | ✓ | ✓ | ✓ |
-| M4A / M4B / MP4 | ✓ | ✓ | ✓ |
-| WAV | ✓ | ✓ | — |
+| M4A / M4B / ALAC | ✓ | ✓ | ✓ |
+| WAV / AIFF | ✓ | ✓ | — |
+| AAC / APE / DSD (DSF/DFF) / WMA | ✓ | △ | — |
 
-实际播放能力还会受到设备系统解码器支持情况的影响。修改文件标签前，建议保留重要音频的备份。
+实际播放能力还会受到设备系统解码器支持情况的影响；标有 `△` 的格式优先用于扫描与播放，标签写回能力取决于具体封装与底层标签库支持情况。修改文件标签前，建议保留重要音频的备份。
 
 ## 系统与权限
 
@@ -72,16 +73,16 @@ Muse 使用 Jetpack Compose 构建界面，以 Media3 驱动后台播放，并�
 
 | 领域 | 方案 |
 | --- | --- |
-| 语言 | Kotlin 2.3 |
+| 语言 | Kotlin 2.3.21 |
 | UI | Jetpack Compose + Material 3 |
-| 播放 | AndroidX Media3 / ExoPlayer |
-| 数据 | Room |
-| 依赖注入 | Hilt |
-| 异步 | Kotlin Coroutines + Flow |
-| 图片 | Coil |
-| 网络 | OkHttp |
-| 后台任务 | WorkManager |
-| 构建 | Gradle 9.4.1 + AGP 8.13 |
+| 播放 | AndroidX Media3 1.10.1 / ExoPlayer |
+| 数据 | Room 2.8.4（Schema v14） |
+| 依赖注入 | Hilt 2.58 |
+| 异步 | Kotlin Coroutines 1.11.0 + Flow |
+| 图片 | Coil 2.7.0 |
+| 网络 | OkHttp 4.12.0 |
+| 后台任务 | WorkManager 2.11.2 |
+| 构建 | Gradle 9.4.1 + AGP 8.13.2 + KSP 2.3.9 |
 
 ## 项目结构
 
@@ -153,6 +154,7 @@ gradle :app:assembleRelease
 ```text
 app/build/outputs/apk/release/app-arm64-v8a-release.apk
 app/build/outputs/apk/release/app-x86_64-release.apk
+app/build/outputs/apk/release/app-universal-release.apk
 ```
 
 请勿将签名文件、密码或 `keystore.properties` 提交到版本库。
@@ -179,6 +181,14 @@ gradle detekt
 gradle connectedDebugAndroidTest
 ```
 
+## 开发文档
+
+- [AGENTS.md](AGENTS.md)：协作路由、STOP-GATE 规范与分层验证基线
+- [docs/status.md](docs/status.md)：当前项目热快照与近期变更
+- [docs/spec.md](docs/spec.md)：模块分层、双通道播放状态机与业务边界
+- [docs/design/design.md](docs/design/design.md)：主题 Tokens、动效规范与端侧布局边界
+- [docs/attention.md](docs/attention.md)：`[ATT-xx]` 关键设计护栏与失效条件
+
 ## 数据说明
 
 - 音乐索引、歌单、播放记录、阅读进度、书签和批注保存在设备本地
@@ -187,6 +197,14 @@ gradle connectedDebugAndroidTest
 - Muse 不附带音乐、有声书或 ReadAlong 内容，相关文件需由用户自行准备
 
 ## 版本历史
+
+### v1.5.0（2026-12-08）
+
+- **播放页视觉与入口重构**：消除顶栏重复三横线图标，改为「收起 + 双点指示/紧凑歌名 + `···` 更多」极简布局；播放队列移至底部 5 钮对称控制栏；点击专辑封面即可切换歌词，新增低饱和双光晕氛围画布与暂停态 `0.92f` 呼吸缩放
+- **零干扰沉浸歌词与景深动效**：隐藏歌词页常驻抓歌词/校正条（统一收纳进 `···` 菜单，无歌词时展示单行引导按钮）；新增 Android 12+（API 31+）距离阶梯景深模糊（手动拖拽浏览时瞬时清晰）、活跃行微浮与软边渐变卡拉 OK 逐字扫光
+- **曲库单行顶栏与优雅展开搜索胶囊**：将三段切换（歌曲/专辑/艺术家）与 48dp 搜索胶囊合并为单行，点击搜索胶囊以平滑水平动画展开输入框，同时合并曲目计数（`tnum` 等宽对齐）与排序胶囊为单行二级条
+- **全应用信息架构与细节打磨**：修复音乐暂停时列表音波仍跳动的问题；修复多选操作坞与悬浮底栏重叠、歌手为空时孤立分隔点及侧边 A–Z 索引条遮挡；ReadAlong 阅读器顶栏与底栏精简为 3 钮 + 5 钮对称布局；设置页移除冗余副标题并规范引导图标；统一全站「艺术家」术语与 `52.dp` 列表封面尺寸
+- **工程与仓库治理**：新增 GitHub Actions CI 自动质量门禁（单元测试、Lint、ktlint、Detekt）与完整 `CHANGELOG.md`
 
 ### v1.4.2（2026-08-25）
 

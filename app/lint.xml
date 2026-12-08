@@ -9,7 +9,7 @@
     <issue id="OldTargetApi" severity="ignore" />
 
     <!--
-      Toolchain and dependency upgrades are reviewed in scheduled maintenance.
+      [ATT-11] Toolchain and dependency upgrades are reviewed in scheduled maintenance.
       AGP 9 currently conflicts with the API 36/Hilt compatibility line, and
       upstream releases must not make unrelated pull requests fail overnight.
     -->

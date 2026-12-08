@@ -3,10 +3,12 @@ package luzzr.muse.data.database
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "readalong_books")
@@ -60,7 +62,10 @@ data class ReadAlongProgressEntity(
     val completed: Boolean
 )
 
-@Entity(tableName = "readalong_annotations")
+@Entity(
+    tableName = "readalong_annotations",
+    indices = [Index(value = ["bookId"], name = "index_readalong_annotations_book")]
+)
 data class ReadAlongAnnotationEntity(
     @PrimaryKey val id: String,
     val bookId: String,
@@ -76,7 +81,10 @@ data class ReadAlongAnnotationEntity(
     val updatedAt: Long
 )
 
-@Entity(tableName = "readalong_bookmarks")
+@Entity(
+    tableName = "readalong_bookmarks",
+    indices = [Index(value = ["bookId"], name = "index_readalong_bookmarks_book")]
+)
 data class ReadAlongBookmarkEntity(
     @PrimaryKey val id: String,
     val bookId: String,
@@ -102,8 +110,14 @@ interface ReadAlongDao {
     @Query("SELECT * FROM readalong_books ORDER BY updatedAt DESC")
     fun observeBooks(): Flow<List<ReadAlongBookEntity>>
 
+    @Query("SELECT * FROM readalong_books ORDER BY updatedAt DESC")
+    suspend fun getAllBooksSync(): List<ReadAlongBookEntity>
+
     @Query("SELECT * FROM readalong_progress")
     fun observeProgress(): Flow<List<ReadAlongProgressEntity>>
+
+    @Query("SELECT * FROM readalong_progress")
+    suspend fun getAllProgressSync(): List<ReadAlongProgressEntity>
 
     @Query("SELECT * FROM readalong_books WHERE id = :bookId")
     suspend fun getBook(bookId: String): ReadAlongBookEntity?
@@ -116,6 +130,24 @@ interface ReadAlongDao {
 
     @Query("DELETE FROM readalong_books WHERE id = :bookId")
     suspend fun deleteBook(bookId: String)
+
+    @Query("DELETE FROM readalong_annotations WHERE bookId = :bookId")
+    suspend fun deleteAnnotationsForBook(bookId: String)
+
+    @Query("DELETE FROM readalong_bookmarks WHERE bookId = :bookId")
+    suspend fun deleteBookmarksForBook(bookId: String)
+
+    @Query("DELETE FROM readalong_markers WHERE bookId = :bookId")
+    suspend fun deleteMarkersForBook(bookId: String)
+
+    @Transaction
+    suspend fun deleteBookCascade(bookId: String) {
+        deleteAnnotationsForBook(bookId)
+        deleteBookmarksForBook(bookId)
+        deleteMarkersForBook(bookId)
+        deleteProgress(bookId)
+        deleteBook(bookId)
+    }
 
     @Query("SELECT * FROM readalong_progress WHERE bookId = :bookId")
     suspend fun getProgress(bookId: String): ReadAlongProgressEntity?

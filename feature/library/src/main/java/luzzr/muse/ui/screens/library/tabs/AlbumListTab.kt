@@ -1,10 +1,7 @@
 package luzzr.muse.ui.screens.library.tabs
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,33 +14,36 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import luzzr.muse.domain.model.Album
 import luzzr.muse.feature.library.R
-import luzzr.muse.ui.animation.MotionDuration
 import luzzr.muse.ui.components.AlbumArtThumbnail
-import luzzr.muse.ui.components.LocalReduceMotion
+import luzzr.muse.ui.haptic.pressScale
 import luzzr.muse.ui.theme.AppSpacing
 import luzzr.muse.ui.theme.MuseDimens
 import luzzr.muse.ui.theme.MuseShapeTokens
 
 @Composable
-fun AlbumListTab(albums: List<Album>, onAlbumClick: (Album) -> Unit) {
+fun AlbumListTab(albums: List<Album>, onAlbumClick: (Album) -> Unit, isSearching: Boolean = false) {
     if (albums.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.library_albums_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = stringResource(
+                    if (isSearching) R.string.library_search_empty else R.string.library_albums_empty
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         return
     }
@@ -59,15 +59,8 @@ fun AlbumListTab(albums: List<Album>, onAlbumClick: (Album) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.md),
         verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
     ) {
-        itemsIndexed(albums, key = { _, album -> album.id }) { index, album ->
-            val interactionSource = remember { MutableInteractionSource() }
-            val isPressed by interactionSource.collectIsPressedAsState()
-            val reduceMotion = LocalReduceMotion.current
-            val pressScale by animateFloatAsState(
-                targetValue = if (isPressed) 0.96f else 1f,
-                animationSpec = tween(if (reduceMotion) 0 else MotionDuration.short),
-                label = "album_press"
-            )
+        items(albums, key = { it.id }) { album ->
+            val interactionSource = remember(album.id) { MutableInteractionSource() }
 
             ElevatedCard(
                 onClick = { onAlbumClick(album) },
@@ -78,16 +71,13 @@ fun AlbumListTab(albums: List<Album>, onAlbumClick: (Album) -> Unit) {
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                         shape = MuseShapeTokens.Album
                     )
-                    .graphicsLayer {
-                        scaleX = pressScale
-                        scaleY = pressScale
-                    },
+                    .pressScale(interactionSource, 0.96f),
                 interactionSource = interactionSource,
                 shape = MuseShapeTokens.Album,
-                colors = androidx.compose.material3.CardDefaults.elevatedCardColors(
+                colors = CardDefaults.elevatedCardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer
                 ),
-                elevation = androidx.compose.material3.CardDefaults.elevatedCardElevation(
+                elevation = CardDefaults.elevatedCardElevation(
                     defaultElevation = 0.dp,
                     pressedElevation = 0.dp,
                     focusedElevation = 0.dp,
@@ -117,9 +107,15 @@ fun AlbumListTab(albums: List<Album>, onAlbumClick: (Album) -> Unit) {
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        stringResource(R.string.library_album_summary, album.artist, album.songCount),
+                        text = if (album.artist.isNotBlank()) {
+                            stringResource(R.string.library_album_summary, album.artist, album.songCount)
+                        } else {
+                            stringResource(R.string.library_song_count, album.songCount)
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

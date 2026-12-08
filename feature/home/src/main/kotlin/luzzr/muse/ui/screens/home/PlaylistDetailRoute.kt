@@ -15,8 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import luzzr.muse.ui.state.asString
 import kotlinx.coroutines.flow.collectLatest
 
 @Composable
@@ -24,6 +26,7 @@ fun PlaylistDetailRoute(playlistId: Long, innerPadding: PaddingValues = PaddingV
     val viewModel: PlaylistDetailViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
 
     var showEditDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -43,7 +46,7 @@ fun PlaylistDetailRoute(playlistId: Long, innerPadding: PaddingValues = PaddingV
                 }
                 is PlaylistDetailUiEffect.ShowMessage -> {
                     isDeleting = false
-                    snackbarHostState.showSnackbar(effect.message)
+                    snackbarHostState.showSnackbar(effect.message.asString(context))
                 }
             }
         }
@@ -86,10 +89,12 @@ fun PlaylistDetailRoute(playlistId: Long, innerPadding: PaddingValues = PaddingV
     Box(modifier = Modifier.fillMaxSize()) {
         PlaylistDetailScreen(
             playlistName = uiState.playlist?.name ?: "",
+            playlistDescription = uiState.playlist?.description.orEmpty(),
             playlistArtworkUri = uiState.playlist?.artworkUri,
             songs = uiState.songs,
             isLoading = uiState.isLoading || isDeleting,
             currentSong = uiState.currentSong,
+            isAudioPlaying = uiState.isAudioPlaying,
             innerPadding = innerPadding,
             onBack = onBack,
             onPlayAll = { viewModel.onEvent(PlaylistDetailUiEvent.PlayAll) },

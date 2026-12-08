@@ -7,7 +7,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Separates chapter audio imported for synchronized reading from the user's music
+ * [ATT-07] Separates chapter audio imported for synchronized reading from the user's music
  * library. An imported book keeps a private copy of each chapter audio file; a
  * source copy can still be indexed by MediaStore or the Downloads fallback scan.
  *

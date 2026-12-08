@@ -50,10 +50,15 @@ import luzzr.muse.ui.theme.MuseShapeTokens
 import kotlinx.coroutines.launch
 
 @Composable
-fun ArtistListTab(artists: List<Artist>, onArtistClick: (Artist) -> Unit) {
+fun ArtistListTab(artists: List<Artist>, onArtistClick: (Artist) -> Unit, isSearching: Boolean = false) {
     if (artists.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.library_artists_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = stringResource(
+                    if (isSearching) R.string.library_search_empty else R.string.library_artists_empty
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         return
     }

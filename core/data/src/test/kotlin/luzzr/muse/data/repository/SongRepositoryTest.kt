@@ -4,7 +4,10 @@ import android.content.Context
 import io.mockk.mockk
 import luzzr.muse.data.database.AlbumDao
 import luzzr.muse.data.database.ArtistDao
+import luzzr.muse.data.database.LyricsDao
+import luzzr.muse.data.database.LyricsOffsetDao
 import luzzr.muse.data.database.MuseDatabase
+import luzzr.muse.data.database.PlaylistDao
 import luzzr.muse.data.database.ReadAlongDao
 import luzzr.muse.data.database.SongDao
 import luzzr.muse.data.library.LibraryMediaInvalidation
@@ -14,6 +17,8 @@ import luzzr.muse.domain.model.Song
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * Unit tests for [SongRepository] pure-logic helpers.
@@ -22,21 +27,26 @@ import org.junit.Test
  * so we invoke them via reflection. Context/DAOs/Database are mocked
  * with MockK (relaxed) — they are never accessed by the tested methods.
  */
+@RunWith(RobolectricTestRunner::class)
 class SongRepositoryTest {
 
     private lateinit var repository: SongRepositoryImpl
+    private val context: Context = mockk(relaxed = true)
+    private val songDao: SongDao = mockk(relaxed = true)
+    private val albumDao: AlbumDao = mockk(relaxed = true)
+    private val artistDao: ArtistDao = mockk(relaxed = true)
+    private val database: MuseDatabase = mockk(relaxed = true)
+    private val mediaStoreScanner: MediaStoreScanner = mockk(relaxed = true)
+    private val metadataFileWriter: MetadataFileWriter = mockk(relaxed = true)
+    private val tagEditor: luzzr.muse.data.tag.TagEditor = mockk(relaxed = true)
+    private val readAlongDao: ReadAlongDao = mockk(relaxed = true)
+    private val playlistDao: PlaylistDao = mockk(relaxed = true)
+    private val lyricsDao: LyricsDao = mockk(relaxed = true)
+    private val lyricsOffsetDao: LyricsOffsetDao = mockk(relaxed = true)
 
     @Before
     fun setUp() {
-        val context: Context = mockk(relaxed = true)
-        val songDao: SongDao = mockk(relaxed = true)
-        val albumDao: AlbumDao = mockk(relaxed = true)
-        val artistDao: ArtistDao = mockk(relaxed = true)
-        val database: MuseDatabase = mockk(relaxed = true)
-        val mediaStoreScanner: MediaStoreScanner = mockk(relaxed = true)
-        val metadataFileWriter: MetadataFileWriter = mockk(relaxed = true)
-        val tagEditor: luzzr.muse.data.tag.TagEditor = mockk(relaxed = true)
-        val readAlongDao: ReadAlongDao = mockk(relaxed = true)
+        io.mockk.coEvery { readAlongDao.getAllBooksSync() } returns emptyList()
         repository = SongRepositoryImpl(
             context,
             songDao,
@@ -47,7 +57,10 @@ class SongRepositoryTest {
             metadataFileWriter,
             tagEditor,
             readAlongDao,
-            LibraryMediaInvalidation()
+            LibraryMediaInvalidation(),
+            playlistDao,
+            lyricsDao,
+            lyricsOffsetDao
         )
     }
 
@@ -193,6 +206,44 @@ class SongRepositoryTest {
     fun `buildArtistEntities handles empty song list`() {
         val artists = invokeBuildArtistEntities(emptyList())
         assertTrue(artists.isEmpty())
+    }
+
+    @Test
+    fun `scanAll preserves existing songs and resets isScanning on SecurityException`() = kotlinx.coroutines.test.runTest {
+        val existingEntity = luzzr.muse.data.database.SongEntity(
+            id = 42L,
+            title = "Existing",
+            artist = "Artist",
+            album = "Album",
+            albumId = 1L,
+            duration = 1000L,
+            uri = "content://song/42",
+            artworkUri = null,
+            trackNumber = 1,
+            year = 2020,
+            genre = "Pop",
+            dateAdded = 1L,
+            dateModified = 1L,
+            albumArtist = null,
+            bitrate = null,
+            sampleRate = null,
+            channels = null,
+            codec = null,
+            size = 100L,
+            filePath = "/music/42.mp3"
+        )
+        val contentResolver = io.mockk.mockk<android.content.ContentResolver>()
+        io.mockk.every { context.contentResolver } returns contentResolver
+        io.mockk.every { contentResolver.query(any(), any(), any(), any(), any()) } throws SecurityException("denied")
+        io.mockk.coEvery { songDao.getAllSongs() } returns listOf(existingEntity)
+
+        val result = repository.scanAll()
+
+        assertFalse(repository.isScanning.value)
+        assertEquals(1, result.size)
+        assertEquals("Existing", result[0].title)
+        io.mockk.coVerify(exactly = 0) { songDao.deleteSongsByIds(any()) }
+        io.mockk.coVerify(exactly = 0) { songDao.deleteAll() }
     }
 
     // -- Reflection helpers --------------------------------------

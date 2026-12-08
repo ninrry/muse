@@ -23,11 +23,15 @@ interface ReadAlongAudioSource {
         sentenceEndMs: Long,
         audioFile: String?,
         initialPositionMs: Long,
-        autoPlay: Boolean
+        autoPlay: Boolean,
+        bookTitle: String = "",
+        chapterTitle: String = "",
+        coverPath: String? = null
     )
     fun seekTo(positionMs: Long)
     fun setRate(rate: Float)
     fun togglePlay()
+    fun pause()
     fun stop()
 
     /** Project a current playback position to a unit index. */

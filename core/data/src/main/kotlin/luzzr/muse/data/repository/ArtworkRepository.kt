@@ -12,6 +12,7 @@ import luzzr.muse.core.result.OperationError
 import luzzr.muse.core.result.OperationResult
 import luzzr.muse.data.audio.AudioFileSupport
 import luzzr.muse.data.database.SongDao
+import luzzr.muse.data.tag.AtomicAudioFileWriter
 import luzzr.muse.data.tag.DefaultCoverGenerator
 import luzzr.muse.data.tag.Mp4MetadataAtomWriter
 import luzzr.muse.data.tag.OggOpusMetadataParser
@@ -22,11 +23,12 @@ import luzzr.muse.domain.repository.SongRepository
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -42,7 +44,8 @@ class ArtworkRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val songRepository: SongRepository,
     private val songDao: SongDao,
-    private val tagEditor: TagEditor
+    private val tagEditor: TagEditor,
+    private val atomicAudioFileWriter: AtomicAudioFileWriter = AtomicAudioFileWriter()
 ) : luzzr.muse.domain.repository.ArtworkRepository {
 
     private val _coverGenerationCompleted = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -63,6 +66,10 @@ class ArtworkRepository @Inject constructor(
         }
     }
 
+    /**
+     * Read-only cover cache extraction for a single song: extracts embedded artwork
+     * into app-internal cache without mutating the physical audio file.
+     */
     override suspend fun generateDefaultCoverForSong(song: Song): OperationResult<Unit> = withContext(Dispatchers.IO) {
         MuseLog.d("ArtworkRepository", "generateDefaultCoverForSong: song=${song.id} title=${song.title}")
         val current = allLibraryAudio().find { it.id == song.id } ?: return@withContext OperationResult.Failure(
@@ -73,29 +80,9 @@ class ArtworkRepository @Inject constructor(
         }
 
         try {
-            tagEditor.readArtwork(current.filePath)?.takeIf { it.isNotEmpty() }?.let { embedded ->
-                return@withContext persistArtworkCache(current, embedded)
-            }
-
-            val coverBytes = prepareArtworkForEmbedding(DefaultCoverGenerator.generate(current.title))
-            when (val fileWrite = writeArtworkToFile(current, coverBytes)) {
-                is OperationResult.Success -> Unit
-                is OperationResult.Failure -> return@withContext fileWrite
-            }
-
-            when (val cacheResult = persistArtworkCache(current, coverBytes)) {
-                is OperationResult.Success -> Unit
-                is OperationResult.Failure -> return@withContext cacheResult
-            }
-
-            try {
-                MediaScannerConnection.scanFile(context, arrayOf(current.filePath), null, null)
-            } catch (e: android.content.ActivityNotFoundException) {
-                MuseLog.e("ArtworkRepository", "generateDefaultCoverForSong: MediaScanner not found", e)
-            } catch (e: SecurityException) {
-                MuseLog.e("ArtworkRepository", "generateDefaultCoverForSong: MediaScanner permission denied", e)
-            }
-            OperationResult.Success(Unit)
+            val embedded = tagEditor.readArtwork(current.filePath, current.uri)?.takeIf { it.isNotEmpty() }
+                ?: return@withContext OperationResult.Success(Unit)
+            persistArtworkCache(current, embedded)
         } catch (e: OutOfMemoryError) {
             MuseLog.e("ArtworkRepository", "generateDefaultCoverForSong OOM", e)
             OperationResult.Failure(OperationError.UNKNOWN, e.message)
@@ -183,42 +170,27 @@ class ArtworkRepository @Inject constructor(
     }
 
     /**
-     * Generate default covers ONLY for songs that have no artworkUri and no existing
-     * cover file on disk.
+     * Hydrate app-internal cover cache strictly from real embedded artwork for songs
+     * lacking a cached cover file. Never deletes existing caches and never modifies
+     * physical audio files on disk.
      */
     override suspend fun generateMissingCovers(): OperationResult<Int> = withContext(Dispatchers.IO) {
         val songs = allLibraryAudio()
-        val coverDir = java.io.File(context.filesDir, "covers")
+        val coverDir = File(context.filesDir, "covers")
         coverDir.mkdirs()
-        var generated = 0
-        for (song in songs) {
-            tagEditor.readArtwork(song.filePath)?.takeIf { it.isNotEmpty() }?.let { embedded ->
-                if (persistArtworkCache(song, embedded) is OperationResult.Success) {
-                    generated++
-                }
+        var hydrated = 0
+        for ((index, song) in songs.withIndex()) {
+            val coverFile = File(coverDir, "muse_art_${song.id}.png")
+            if (coverFile.isFile && coverFile.length() > 0L) {
                 continue
             }
 
-            val coverFile = java.io.File(coverDir, "muse_art_${song.id}.png")
-            if (coverFile.exists()) {
-                ArtworkCacheStorage.delete(coverFile)
-                songDao.updateSongArtworkUri(song.id, null)
-                songRepository.updateSongInList(song.id) { it.copy(artworkUri = null) }
-            }
-
             try {
-                val coverBytes = prepareArtworkForEmbedding(DefaultCoverGenerator.generate(song.title))
-                when (val fileWrite = writeArtworkToFile(song, coverBytes)) {
-                    is OperationResult.Success -> {
-                        if (persistArtworkCache(song, coverBytes) is OperationResult.Success) {
-                            generated++
-                        }
-                    }
-                    is OperationResult.Failure -> {
-                        MuseLog.w("ArtworkRepository", "generateMissingCovers: physical write failed for ${song.id}: ${fileWrite.message}")
-                    }
+                val embedded = tagEditor.readArtwork(song.filePath, song.uri)?.takeIf { it.isNotEmpty() }
+                if (embedded != null && persistArtworkCache(song, embedded) is OperationResult.Success) {
+                    hydrated++
                 }
-                if (generated > 0 && generated % COVER_YIELD_INTERVAL == 0) {
+                if (index % COVER_YIELD_INTERVAL == COVER_YIELD_INTERVAL - 1) {
                     kotlinx.coroutines.yield()
                 }
             } catch (e: IOException) {
@@ -229,10 +201,10 @@ class ArtworkRepository @Inject constructor(
                 MuseLog.e("ArtworkRepository", "generateMissingCovers: unexpected error for id=${song.id}", e)
             }
         }
-        if (generated > 0) {
-            MuseLog.d("ArtworkRepository", "generateMissingCovers: generated $generated covers")
+        if (hydrated > 0) {
+            MuseLog.d("ArtworkRepository", "generateMissingCovers: hydrated $hydrated embedded covers")
         }
-        OperationResult.Success(generated)
+        OperationResult.Success(hydrated)
     }
 
     private suspend fun persistArtworkCache(song: Song, artworkBytes: ByteArray): OperationResult<Unit> {
@@ -333,70 +305,78 @@ class ArtworkRepository @Inject constructor(
         val suffix = "${song.id}_${System.nanoTime()}.$extension"
         val originalFile = File(context.cacheDir, "muse_art_original_$suffix")
         val editedFile = File(context.cacheDir, "muse_art_edited_$suffix")
+        val physicalFile = File(song.filePath)
         val startedAt = System.currentTimeMillis()
-        try {
-            val sourceResult = copyArtworkSourceToFile(song, originalFile)
-            if (sourceResult is OperationResult.Failure) return@withContext sourceResult
+        atomicAudioFileWriter.withFileLock(physicalFile) {
+            try {
+                val sourceResult = copyArtworkSourceToFile(song, originalFile)
+                if (sourceResult is OperationResult.Failure) return@withFileLock sourceResult
 
-            val mimeType = detectArtworkMimeType(artworkBytes)
-            val writeResult = writeArtworkToEditedFile(
-                sourceFile = originalFile,
-                editedFile = editedFile,
-                artworkBytes = artworkBytes,
-                mimeType = mimeType
-            )
-            if (writeResult is OperationResult.Failure) {
-                MuseLog.e("ArtworkRepository", "writeArtworkToFile: TagEditor failed to write artwork to temp file")
-                return@withContext writeResult
-            }
-            if (!isEditedAudioUsable(editedFile)) {
-                MuseLog.e("ArtworkRepository", "writeArtworkToFile: edited audio failed validation")
-                return@withContext OperationResult.Failure(OperationError.IO, "Edited audio file failed validation")
-            }
-
-            // Step 3: Write back to original file
-            val physicalFile = File(song.filePath)
-            var lastResult: OperationResult<Unit>? = null
-
-            if (physicalFile.exists() && physicalFile.canWrite()) {
-                val physicalWrite = writePhysicalArtworkFileWithTimeout(physicalFile, editedFile, originalFile)
-                if (physicalWrite is OperationResult.Success) {
-                    MuseLog.w(
-                        "ArtworkRepository",
-                        "writeArtworkToFile: wrote artwork to physical file ms=${System.currentTimeMillis() - startedAt}"
-                    )
-                    return@withContext OperationResult.Success(Unit)
-                } else {
-                    lastResult = physicalWrite
+                val mimeType = detectArtworkMimeType(artworkBytes)
+                val writeResult = writeArtworkToEditedFile(
+                    sourceFile = originalFile,
+                    editedFile = editedFile,
+                    artworkBytes = artworkBytes,
+                    mimeType = mimeType
+                )
+                if (writeResult is OperationResult.Failure) {
+                    MuseLog.e("ArtworkRepository", "writeArtworkToFile: TagEditor failed to write artwork to temp file")
+                    return@withFileLock writeResult
                 }
-            }
+                if (!isEditedAudioUsable(editedFile)) {
+                    MuseLog.e("ArtworkRepository", "writeArtworkToFile: edited audio failed validation")
+                    return@withFileLock OperationResult.Failure(OperationError.IO, "Edited audio file failed validation")
+                }
 
-            return@withContext lastResult ?: when {
-                !physicalFile.exists() -> OperationResult.Failure(
-                    OperationError.NOT_FOUND,
-                    "Physical audio file does not exist"
-                )
-                !physicalFile.canWrite() -> OperationResult.Failure(
-                    OperationError.PERMISSION_DENIED,
-                    "Audio file is not writable; grant full file access"
-                )
-                else -> OperationResult.Failure(OperationError.IO, "Physical artwork write failed")
+                // Step 3: Write back to original file atomically under file lock
+                var lastResult: OperationResult<Unit>? = null
+
+                if (physicalFile.exists() && physicalFile.canWrite()) {
+                    val timeoutMs = artworkWriteTimeoutMs(editedFile.length())
+                    val physicalWrite = atomicAudioFileWriter.replaceAtomically(
+                        target = physicalFile,
+                        edited = editedFile,
+                        backup = originalFile,
+                        timeoutMs = timeoutMs
+                    )
+                    if (physicalWrite is OperationResult.Success) {
+                        MuseLog.w(
+                            "ArtworkRepository",
+                            "writeArtworkToFile: wrote artwork to physical file ms=${System.currentTimeMillis() - startedAt}"
+                        )
+                        return@withFileLock OperationResult.Success(Unit)
+                    } else {
+                        lastResult = physicalWrite
+                    }
+                }
+
+                lastResult ?: when {
+                    !physicalFile.exists() -> OperationResult.Failure(
+                        OperationError.NOT_FOUND,
+                        "Physical audio file does not exist"
+                    )
+                    !physicalFile.canWrite() -> OperationResult.Failure(
+                        OperationError.PERMISSION_DENIED,
+                        "Audio file is not writable; grant full file access"
+                    )
+                    else -> OperationResult.Failure(OperationError.IO, "Physical artwork write failed")
+                }
+            } catch (e: SecurityException) {
+                MuseLog.e("ArtworkRepository", "writeArtworkToFile: permission denied", e)
+                OperationResult.Failure(OperationError.PERMISSION_DENIED, e.message)
+            } catch (e: IOException) {
+                MuseLog.e("ArtworkRepository", "writeArtworkToFile: IO error", e)
+                OperationResult.Failure(OperationError.IO, e.message)
+            } catch (e: OutOfMemoryError) {
+                MuseLog.e("ArtworkRepository", "writeArtworkToFile: OOM while writing artwork", e)
+                OperationResult.Failure(OperationError.UNKNOWN, e.message)
+            } catch (e: Exception) {
+                MuseLog.e("ArtworkRepository", "writeArtworkToFile: unexpected error", e)
+                OperationResult.Failure(OperationError.UNKNOWN, e.message)
+            } finally {
+                originalFile.delete()
+                editedFile.delete()
             }
-        } catch (e: SecurityException) {
-            MuseLog.e("ArtworkRepository", "writeArtworkToFile: permission denied", e)
-            OperationResult.Failure(OperationError.PERMISSION_DENIED, e.message)
-        } catch (e: IOException) {
-            MuseLog.e("ArtworkRepository", "writeArtworkToFile: IO error", e)
-            OperationResult.Failure(OperationError.IO, e.message)
-        } catch (e: OutOfMemoryError) {
-            MuseLog.e("ArtworkRepository", "writeArtworkToFile: OOM while writing artwork", e)
-            OperationResult.Failure(OperationError.UNKNOWN, e.message)
-        } catch (e: Exception) {
-            MuseLog.e("ArtworkRepository", "writeArtworkToFile: unexpected error", e)
-            OperationResult.Failure(OperationError.UNKNOWN, e.message)
-        } finally {
-            originalFile.delete()
-            editedFile.delete()
         }
     }
 
@@ -639,85 +619,6 @@ class ArtworkRepository @Inject constructor(
             tagEditor.hasRecognizedAudioHeader(editedFile.absolutePath)
     }
 
-    private fun writePhysicalArtworkFile(target: File, edited: File, original: File): OperationResult<Unit> {
-        return try {
-            edited.inputStream().use { input ->
-                target.outputStream().use { output -> input.copyTo(output, LARGE_FILE_BUFFER_SIZE) }
-            }
-            if (filesHaveSameContent(target, edited)) {
-                OperationResult.Success(Unit)
-            } else {
-                restorePhysicalArtworkFile(target, original)
-                OperationResult.Failure(OperationError.IO, "Physical artwork write verification failed")
-            }
-        } catch (e: SecurityException) {
-            MuseLog.w("ArtworkRepository", "writePhysicalArtworkFile: permission denied", e)
-            restorePhysicalArtworkFile(target, original)
-            OperationResult.Failure(OperationError.PERMISSION_DENIED, e.message)
-        } catch (e: IOException) {
-            MuseLog.w("ArtworkRepository", "writePhysicalArtworkFile: IO failed", e)
-            restorePhysicalArtworkFile(target, original)
-            OperationResult.Failure(OperationError.IO, e.message)
-        } catch (e: Exception) {
-            MuseLog.w("ArtworkRepository", "writePhysicalArtworkFile: unexpected error", e)
-            restorePhysicalArtworkFile(target, original)
-            OperationResult.Failure(OperationError.UNKNOWN, e.message)
-        }
-    }
-
-    private suspend fun writePhysicalArtworkFileWithTimeout(target: File, edited: File, original: File): OperationResult<Unit> {
-        val timeoutMs = artworkWriteTimeoutMs(edited.length())
-        return try {
-            withTimeout(timeoutMs) {
-                runInterruptible(Dispatchers.IO) {
-                    writePhysicalArtworkFile(target, edited, original)
-                }
-            }
-        } catch (e: TimeoutCancellationException) {
-            MuseLog.e("ArtworkRepository", "writePhysicalArtworkFileWithTimeout: timed out after ${timeoutMs}ms", e)
-            restorePhysicalArtworkFile(target, original)
-            OperationResult.Failure(OperationError.IO, "Physical artwork write timed out")
-        } catch (e: InterruptedException) {
-            MuseLog.e("ArtworkRepository", "writePhysicalArtworkFileWithTimeout: interrupted", e)
-            restorePhysicalArtworkFile(target, original)
-            OperationResult.Failure(OperationError.IO, e.message)
-        }
-    }
-
-    private fun restorePhysicalArtworkFile(target: File, original: File) {
-        try {
-            original.inputStream().use { input ->
-                target.outputStream().use { output -> input.copyTo(output, LARGE_FILE_BUFFER_SIZE) }
-            }
-        } catch (e: Exception) {
-            MuseLog.e("ArtworkRepository", "restorePhysicalArtworkFile: restore failed", e)
-        }
-    }
-
-    private fun filesHaveSameContent(actual: File, expected: File): Boolean {
-        if (actual.length() != expected.length()) return false
-        actual.inputStream().use { actualInput ->
-            expected.inputStream().use { expectedInput ->
-                return streamsHaveSameContent(actualInput, expectedInput)
-            }
-        }
-    }
-
-    @Suppress("ReturnCount")
-    private fun streamsHaveSameContent(actual: InputStream, expected: InputStream): Boolean {
-        val actualBuffer = ByteArray(LARGE_FILE_BUFFER_SIZE)
-        val expectedBuffer = ByteArray(LARGE_FILE_BUFFER_SIZE)
-        while (true) {
-            val actualCount = actual.read(actualBuffer)
-            val expectedCount = expected.read(expectedBuffer)
-            if (actualCount != expectedCount) return false
-            if (actualCount < 0) return true
-            for (index in 0 until actualCount) {
-                if (actualBuffer[index] != expectedBuffer[index]) return false
-            }
-        }
-    }
-
     override suspend fun downloadBytes(url: String): OperationResult<ByteArray> = withContext(Dispatchers.IO) {
         var connection: java.net.HttpURLConnection? = null
         try {
@@ -743,6 +644,7 @@ class ArtworkRepository @Inject constructor(
                 val buffer = ByteArray(ARTWORK_DOWNLOAD_BUFFER_BYTES)
                 var total = 0L
                 while (true) {
+                    currentCoroutineContext().ensureActive()
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count

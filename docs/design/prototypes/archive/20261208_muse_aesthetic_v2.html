@@ -1,0 +1,2182 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-state="normal">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Muse Aesthetic & IA Streamline Prototype v2 (STOP-GATE)</title>
+<style>
+  :root {
+    --bg: #191714;
+    --surface: #201C18;
+    --surface-low: #221E1A;
+    --surface-container: #26221E;
+    --surface-high: #2F2A25;
+    --surface-highest: #3A342E;
+    --primary: #C6A078;
+    --on-primary: #24180F;
+    --primary-container: #5E4D3A;
+    --on-primary-container: #F0E6D8;
+    --secondary: #D6C5B4;
+    --on-bg: #F3ECE4;
+    --on-surface-variant: #D1C7BA;
+    --outline: #9B9186;
+    --outline-variant: #4E463D;
+    --error: #C9A5A2;
+    --error-container: #4A3533;
+    --scrim: rgba(0, 0, 0, 0.56);
+    --nav-bg: rgba(38, 34, 30, 0.94);
+    --fade-mid: rgba(25, 23, 20, 0.78);
+    --fade-end: rgba(25, 23, 20, 0.98);
+    --orb-1: rgba(198, 160, 120, 0.24);
+    --orb-2: rgba(114, 134, 168, 0.20);
+    --lyric-glow: 0 0 18px rgba(198, 160, 120, 0.34);
+    --border-subtle: rgba(78, 70, 61, 0.45);
+    --divider: rgba(78, 70, 61, 0.14);
+    --ease-spring: cubic-bezier(0.22, 1.12, 0.36, 1);
+    --ease-decel: cubic-bezier(0.05, 0.7, 0.1, 1);
+    --ease-accel: cubic-bezier(0.3, 0, 0.8, 0.15);
+  }
+
+  [data-theme="light"] {
+    --bg: #F5EFE1;
+    --surface: #FFF9EF;
+    --surface-low: #FAF5EA;
+    --surface-container: #FAF3E6;
+    --surface-high: #EEE4D5;
+    --surface-highest: #E7D8C2;
+    --primary: #765738;
+    --on-primary: #FFF9EF;
+    --primary-container: #E7D8C2;
+    --on-primary-container: #35281F;
+    --secondary: #615448;
+    --on-bg: #35281F;
+    --on-surface-variant: #615448;
+    --outline: #8B7B6A;
+    --outline-variant: #D1C4B4;
+    --error: #8A4C4C;
+    --error-container: #F0E4E2;
+    --scrim: rgba(0, 0, 0, 0.32);
+    --nav-bg: rgba(250, 243, 230, 0.95);
+    --fade-mid: rgba(245, 239, 225, 0.78);
+    --fade-end: rgba(245, 239, 225, 0.98);
+    --orb-1: rgba(198, 150, 98, 0.22);
+    --orb-2: rgba(118, 146, 178, 0.18);
+    --lyric-glow: none;
+    --border-subtle: rgba(209, 196, 180, 0.65);
+    --divider: rgba(209, 196, 180, 0.28);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    background: #0F0E0C;
+    color: #EAE2D7;
+    min-height: 100vh;
+    padding: 20px 24px 88px;
+    transition: background 240ms var(--ease-decel);
+  }
+
+  [data-theme="light"] body {
+    background: #E8DFCE;
+    color: #35281F;
+  }
+
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ===== Top Control Bar (Reviewer Workbench) ===== */
+  .workbench-bar {
+    max-width: 1320px;
+    margin: 0 auto 24px;
+    padding: 14px 20px;
+    background: var(--surface-container);
+    border: 1px solid var(--border-subtle);
+    border-radius: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--on-bg);
+  }
+
+  .wb-title {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .wb-title h1 {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.2px;
+  }
+
+  .wb-title p {
+    font-size: 12px;
+    color: var(--on-surface-variant);
+  }
+
+  .wb-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .wb-btn {
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-high);
+    color: var(--on-bg);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 7px 13px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: transform 140ms var(--ease-spring), background 160ms, color 160ms, border-color 160ms;
+  }
+
+  .wb-btn:active {
+    transform: scale(0.95);
+  }
+
+  .wb-btn.active {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    border-color: var(--primary);
+  }
+
+  /* ===== Stage Grid (3 Phone Viewports) ===== */
+  .stage {
+    max-width: 1320px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(3, 390px);
+    justify-content: center;
+    gap: 28px;
+  }
+
+  @media (max-width: 1280px) {
+    .stage {
+      grid-template-columns: repeat(auto-fit, 390px);
+    }
+  }
+
+  .phone-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .col-label {
+    width: 100%;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0 6px;
+  }
+
+  .col-label span.tag {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--primary);
+    letter-spacing: 0.4px;
+  }
+
+  .col-label span.hint {
+    font-size: 11px;
+    color: var(--on-surface-variant);
+    opacity: 0.82;
+  }
+
+  /* ===== Phone Frame (390 x 820) ===== */
+  .phone {
+    width: 390px;
+    height: 820px;
+    border-radius: 40px;
+    background: var(--bg);
+    color: var(--on-bg);
+    border: 1px solid var(--border-subtle);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+  }
+
+  /* Status Bar */
+  .status-bar {
+    height: 40px;
+    padding: 12px 24px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--on-bg);
+    position: relative;
+    z-index: 10;
+    flex-shrink: 0;
+  }
+
+  .status-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--on-surface-variant);
+  }
+
+  /* Common SVG Icons (MuseIcons geometric stroke 1.8) */
+  svg.ico {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+  svg.ico-sm { width: 16px; height: 16px; stroke-width: 1.9; }
+  svg.ico-xs { width: 14px; height: 14px; stroke-width: 2; }
+  svg.ico-lg { width: 26px; height: 26px; stroke-width: 1.9; }
+
+  .pressable {
+    cursor: pointer;
+    transition: transform 140ms var(--ease-spring), opacity 140ms, background 180ms;
+  }
+  .pressable:active {
+    transform: scale(0.94);
+  }
+
+  /* =====================================================================
+     VIEWPORT 01: LIBRARY (Merged Header + Expanding Search Capsule)
+     ===================================================================== */
+  .lib-header {
+    padding: 8px 18px 0;
+    position: relative;
+    z-index: 8;
+    flex-shrink: 0;
+  }
+
+  /* Single-row unified top bar: Tabs on left + Compact Search Capsule on right */
+  .lib-top-row {
+    position: relative;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  /* Segmented Tab Pill */
+  .seg-tabs {
+    flex: 1;
+    height: 44px;
+    background: var(--surface-container);
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    padding: 4px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    position: relative;
+    transition: opacity 220ms var(--ease-decel), transform 280ms var(--ease-spring);
+    transform-origin: left center;
+  }
+
+  .lib-top-row.search-open .seg-tabs {
+    opacity: 0;
+    transform: translateX(-16px) scale(0.95);
+    pointer-events: none;
+  }
+
+  .seg-indicator {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: calc((100% - 8px) / 3);
+    height: 34px;
+    border-radius: 999px;
+    background: var(--primary-container);
+    transition: transform 320ms var(--ease-spring);
+    z-index: 0;
+  }
+
+  .seg-tab {
+    position: relative;
+    z-index: 1;
+    background: transparent;
+    border: none;
+    color: var(--on-surface-variant);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    border-radius: 999px;
+    transition: color 180ms;
+  }
+
+  .seg-tab.active {
+    color: var(--on-primary-container);
+    font-weight: 600;
+  }
+
+  /* Morphing Search Capsule (44px compact pill -> full-width search bar) */
+  .search-morph {
+    position: absolute;
+    right: 0;
+    top: 0;
+    height: 44px;
+    width: 44px;
+    border-radius: 999px;
+    background: var(--surface-container);
+    border: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    cursor: pointer;
+    z-index: 3;
+    transition: width 340ms var(--ease-spring), border-color 220ms, background 220ms;
+  }
+
+  .search-morph:hover {
+    border-color: var(--primary);
+  }
+
+  .lib-top-row.search-open .search-morph {
+    width: 100%;
+    border-color: var(--primary);
+    background: var(--surface-high);
+    cursor: text;
+  }
+
+  .search-icon-btn {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--on-surface-variant);
+    transition: color 180ms;
+  }
+
+  .lib-top-row.search-open .search-icon-btn {
+    color: var(--primary);
+  }
+
+  .search-input-wrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-right: 6px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms var(--ease-decel) 90ms;
+    min-width: 0;
+  }
+
+  .lib-top-row.search-open .search-input-wrap {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .search-input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--on-bg);
+    font-size: 14px;
+    font-family: inherit;
+  }
+
+  .search-input::placeholder {
+    color: var(--on-surface-variant);
+    opacity: 0.72;
+  }
+
+  .search-close-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--on-surface-variant);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .search-close-btn:hover {
+    color: var(--on-bg);
+  }
+
+  /* Spacer placeholder in flex flow for compact search pill */
+  .search-slot-spacer {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+  }
+
+  /* Compact Sub-toolbar (Count left + Sort right) */
+  .lib-subbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 2px 6px;
+    min-height: 36px;
+  }
+
+  .lib-count {
+    font-size: 12px;
+    color: var(--on-surface-variant);
+    font-weight: 500;
+  }
+
+  .sort-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface-low);
+    border: 1px solid var(--border-subtle);
+    color: var(--primary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  /* Song List Area */
+  .lib-body {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .song-list {
+    height: 100%;
+    overflow-y: auto;
+    padding: 2px 34px 148px 14px;
+    scrollbar-width: none;
+  }
+  .song-list::-webkit-scrollbar { display: none; }
+
+  .song-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 8px;
+    border-radius: 16px;
+    min-height: 68px;
+    cursor: pointer;
+    transition: background 160ms, transform 140ms var(--ease-spring);
+  }
+
+  .song-row:active {
+    transform: scale(0.985);
+  }
+
+  .song-row.playing {
+    background: rgba(94, 77, 58, 0.28);
+  }
+  [data-theme="light"] .song-row.playing {
+    background: rgba(231, 216, 194, 0.52);
+  }
+
+  .song-row.selected {
+    background: rgba(94, 77, 58, 0.48);
+  }
+  [data-theme="light"] .song-row.selected {
+    background: rgba(231, 216, 194, 0.82);
+  }
+
+  .sel-check {
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    border: 1.6px solid var(--outline);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--on-primary);
+    transition: background 160ms, border-color 160ms;
+  }
+
+  .lib-body.multi-select .sel-check {
+    display: flex;
+  }
+
+  .song-row.selected .sel-check {
+    background: var(--primary);
+    border-color: var(--primary);
+  }
+
+  /* Unified 52x52 rounded-12 artwork even in multi-select */
+  .art-thumb {
+    width: 52px;
+    height: 52px;
+    border-radius: 12px;
+    flex-shrink: 0;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.86);
+  }
+
+  .song-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .song-title {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--on-bg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .song-row.playing .song-title {
+    color: var(--primary);
+    font-weight: 600;
+  }
+
+  .song-sub {
+    font-size: 12.5px;
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .song-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .song-dur {
+    font-size: 12px;
+    color: var(--on-surface-variant);
+    min-width: 34px;
+    text-align: right;
+  }
+
+  .more-dot-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--on-surface-variant);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .lib-body.multi-select .more-dot-btn {
+    display: none;
+  }
+
+  /* Compact Centered Side Index */
+  .index-bar {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-54%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 2px;
+    z-index: 6;
+  }
+
+  .lib-body.multi-select .index-bar {
+    display: none;
+  }
+
+  .idx-item {
+    font-size: 10px;
+    line-height: 14px;
+    min-width: 22px;
+    text-align: center;
+    color: var(--on-surface-variant);
+    opacity: 0.72;
+    font-weight: 600;
+    cursor: pointer;
+    border-radius: 6px;
+    padding: 1px 2px;
+  }
+
+  .idx-item.active {
+    color: var(--primary);
+    opacity: 1;
+    background: rgba(198, 160, 120, 0.14);
+  }
+
+  /* Bottom Scrim + Floating Nav + MiniPlayer */
+  .bottom-scrim {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 112px;
+    background: linear-gradient(to bottom, transparent 0%, var(--fade-mid) 48%, var(--fade-end) 100%);
+    pointer-events: none;
+    z-index: 12;
+  }
+
+  .floating-chrome {
+    position: absolute;
+    left: 22px;
+    right: 22px;
+    bottom: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 15;
+    transition: transform 260ms var(--ease-spring), opacity 200ms;
+  }
+
+  .phone.multi-active .floating-chrome,
+  .phone.multi-active .bottom-scrim {
+    transform: translateY(130px);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .mini-player {
+    height: 60px;
+    border-radius: 20px;
+    background: var(--nav-bg);
+    border: 1px solid var(--border-subtle);
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .mini-progress {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 0;
+    height: 2.5px;
+    background: var(--divider);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+
+  .mini-progress-fill {
+    width: 44%;
+    height: 100%;
+    background: var(--primary);
+    border-radius: 99px;
+  }
+
+  .mini-art {
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+
+  .mini-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .mini-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mini-artist {
+    font-size: 11.5px;
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nav-pill {
+    height: 54px;
+    border-radius: 999px;
+    background: var(--nav-bg);
+    border: 1px solid var(--border-subtle);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    align-items: center;
+    padding: 0 8px;
+  }
+
+  .nav-item {
+    height: 40px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--on-surface-variant);
+  }
+
+  .nav-item.active {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+  }
+
+  /* Mutually Exclusive Multi-Select Dock */
+  .selection-dock {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--surface-high);
+    border-top: 1px solid var(--border-subtle);
+    border-radius: 28px 28px 0 0;
+    padding: 14px 18px 22px;
+    z-index: 18;
+    transform: translateY(110%);
+    opacity: 0;
+    transition: transform 280ms var(--ease-spring), opacity 200ms;
+  }
+
+  .phone.multi-active .selection-dock {
+    transform: translateY(0);
+    opacity: 1;
+  }
+
+  .dock-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    font-size: 13px;
+  }
+
+  .dock-link {
+    color: var(--primary);
+    font-weight: 600;
+    cursor: pointer;
+    background: none;
+    border: none;
+    font-size: 13px;
+  }
+
+  .dock-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .dock-tile {
+    height: 44px;
+    border-radius: 16px;
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-container);
+    color: var(--on-bg);
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  .dock-tile.primary {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    border-color: transparent;
+  }
+
+  /* =====================================================================
+     VIEWPORT 02 & 03: PLAYER & IMMERSIVE LYRICS (Ambient Vinyl Darkroom)
+     ===================================================================== */
+  .ambient-canvas {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .orb {
+    position: absolute;
+    border-radius: 50%;
+    transition: background 600ms ease, opacity 400ms ease;
+    animation: drift 16s ease-in-out infinite alternate;
+  }
+
+  .orb-a {
+    width: 340px;
+    height: 340px;
+    top: -60px;
+    left: -80px;
+    background: radial-gradient(circle, var(--orb-1) 0%, transparent 70%);
+  }
+
+  .orb-b {
+    width: 320px;
+    height: 320px;
+    bottom: 60px;
+    right: -90px;
+    background: radial-gradient(circle, var(--orb-2) 0%, transparent 70%);
+    animation-delay: -6s;
+    animation-duration: 20s;
+  }
+
+  .paused .orb {
+    animation-play-state: paused;
+    opacity: 0.65;
+  }
+
+  @keyframes drift {
+    0% { transform: translate(0, 0) scale(1); }
+    100% { transform: translate(28px, 22px) scale(1.08); }
+  }
+
+  /* Subtle SVG film grain (anti-banding) */
+  .grain {
+    position: absolute;
+    inset: 0;
+    opacity: 0.035;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* Unified Ultra-Clean Player TopBar: ONLY Back/Down + Single More (...) */
+  .player-topbar {
+    height: 52px;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: relative;
+    z-index: 10;
+    flex-shrink: 0;
+  }
+
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--on-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+  }
+
+  .icon-btn.muted {
+    color: var(--on-surface-variant);
+  }
+
+  .topbar-center {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 0 8px;
+  }
+
+  /* Subtle 2-dot page indicator (Cover <-> Lyrics) instead of redundant topbar icon */
+  .view-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .v-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--outline-variant);
+    transition: width 260ms var(--ease-spring), background 200ms;
+  }
+
+  .v-dot.active {
+    width: 18px;
+    background: var(--primary);
+  }
+
+  .lyrics-mini-head {
+    text-align: center;
+    cursor: pointer;
+    max-width: 240px;
+  }
+
+  .lyrics-mini-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--on-bg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lyrics-mini-artist {
+    font-size: 11.5px;
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .timer-dot-badge {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--primary);
+    display: none;
+  }
+
+  .timer-dot-badge.on {
+    display: block;
+  }
+
+  /* Cover Stage */
+  .cover-stage {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 28px 12px;
+    position: relative;
+    z-index: 5;
+  }
+
+  .cover-card {
+    width: 304px;
+    height: 304px;
+    border-radius: 28px;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    cursor: pointer;
+    transition: transform 420ms var(--ease-spring), opacity 260ms;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 22px;
+  }
+
+  .paused .cover-card {
+    transform: scale(0.92);
+  }
+
+  .cover-card.swap-next {
+    transform: translateX(-28px) scale(0.94);
+    opacity: 0.4;
+  }
+
+  .cover-card.swap-prev {
+    transform: translateX(28px) scale(0.94);
+    opacity: 0.4;
+  }
+
+  .cover-hint-pill {
+    margin-top: 14px;
+    font-size: 11px;
+    color: var(--on-surface-variant);
+    opacity: 0.68;
+    letter-spacing: 0.2px;
+  }
+
+  .track-info-block {
+    width: 100%;
+    padding: 0 28px 16px;
+    position: relative;
+    z-index: 5;
+  }
+
+  .track-title-lg {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 28px;
+    letter-spacing: -0.2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .track-artist-lg {
+    margin-top: 4px;
+    font-size: 14px;
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Controls Block */
+  .controls-block {
+    padding: 0 24px 28px;
+    position: relative;
+    z-index: 8;
+    flex-shrink: 0;
+  }
+
+  /* Interactive Expandable Progress Bar */
+  .slider-wrap {
+    position: relative;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+
+  .slider-track {
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--outline-variant);
+    opacity: 0.65;
+    position: relative;
+    overflow: hidden;
+    transition: height 180ms var(--ease-spring);
+  }
+
+  .slider-wrap.dragging .slider-track {
+    height: 8px;
+    opacity: 0.9;
+  }
+
+  .slider-fill {
+    height: 100%;
+    width: 42%;
+    background: var(--primary);
+    border-radius: 999px;
+  }
+
+  .slider-bubble {
+    position: absolute;
+    top: -26px;
+    left: 42%;
+    transform: translateX(-50%) scale(0.85);
+    background: var(--primary);
+    color: var(--on-primary);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms, transform 180ms var(--ease-spring);
+  }
+
+  .slider-wrap.dragging .slider-bubble {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+  }
+
+  .time-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--on-surface-variant);
+    margin-top: -2px;
+    margin-bottom: 14px;
+  }
+
+  /* Golden Symmetric 5-Button Row: Mode | Prev | Play | Next | Queue */
+  .transport-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 2px;
+  }
+
+  .play-fab {
+    width: 68px;
+    height: 68px;
+    border-radius: 999px;
+    border: none;
+    background: var(--primary);
+    color: var(--on-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  /* =====================================================================
+     VIEWPORT 03: PURE IMMERSIVE LYRICS (Zero Permanent Bottom Pills)
+     ===================================================================== */
+  .lyrics-canvas {
+    flex: 1;
+    position: relative;
+    z-index: 5;
+    padding: 12px 26px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 18px;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 14%, black 86%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, black 14%, black 86%, transparent 100%);
+  }
+
+  .lyric-line {
+    font-size: 21px;
+    font-weight: 600;
+    line-height: 1.42;
+    color: var(--on-bg);
+    cursor: pointer;
+    transform-origin: left center;
+    transition: filter 260ms var(--ease-decel), opacity 260ms var(--ease-decel), transform 320ms var(--ease-spring);
+  }
+
+  .lyric-line.d1 { opacity: 0.46; filter: blur(1.0px); transform: scale(0.95); }
+  .lyric-line.d2 { opacity: 0.28; filter: blur(2.2px); transform: scale(0.92); }
+  .lyric-line.d3 { opacity: 0.16; filter: blur(3.4px); transform: scale(0.90); }
+
+  /* Browse mode: instant de-blur */
+  .lyrics-canvas.browsing .lyric-line {
+    filter: blur(0px) !important;
+    opacity: 0.86 !important;
+  }
+
+  .lyric-line.active {
+    opacity: 1;
+    filter: none;
+    transform: translateY(-2px) scale(1.03);
+    text-shadow: var(--lyric-glow);
+  }
+
+  /* Soft-edge karaoke gradient sweep */
+  .karaoke-text {
+    background: linear-gradient(
+      90deg,
+      var(--on-bg) 0%,
+      var(--on-bg) calc(var(--sweep, 62%) - 8%),
+      rgba(209, 199, 186, 0.34) calc(var(--sweep, 62%) + 8%),
+      rgba(209, 199, 186, 0.34) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  [data-theme="light"] .karaoke-text {
+    background: linear-gradient(
+      90deg,
+      #35281F 0%,
+      #35281F calc(var(--sweep, 62%) - 8%),
+      rgba(97, 84, 72, 0.32) calc(var(--sweep, 62%) + 8%),
+      rgba(97, 84, 72, 0.32) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* 3-Dot Breathing Interlude */
+  .interlude-dots {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+  }
+  .lyrics-canvas.interlude .interlude-dots {
+    display: flex;
+  }
+  .i-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--primary);
+    animation: breathe 1.4s ease-in-out infinite;
+  }
+  .i-dot:nth-child(2) { animation-delay: 0.22s; }
+  .i-dot:nth-child(3) { animation-delay: 0.44s; }
+  @keyframes breathe {
+    0%, 100% { opacity: 0.28; transform: scale(0.84); }
+    50% { opacity: 1; transform: scale(1.16); }
+  }
+
+  /* Hidden-by-default Bottom Sheet (Triggered by TopBar '...') */
+  .sheet-scrim {
+    position: absolute;
+    inset: 0;
+    background: var(--scrim);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 24;
+    transition: opacity 200ms;
+  }
+
+  .sheet-scrim.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .bottom-sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--surface-low);
+    border-top: 1px solid var(--border-subtle);
+    border-radius: 32px 32px 0 0;
+    padding: 12px 20px 26px;
+    z-index: 28;
+    transform: translateY(105%);
+    transition: transform 300ms var(--ease-spring);
+  }
+
+  .bottom-sheet.open {
+    transform: translateY(0);
+  }
+
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--outline-variant);
+    margin: 0 auto 14px;
+  }
+
+  .sheet-title {
+    font-size: 15px;
+    font-weight: 600;
+    margin-bottom: 12px;
+    color: var(--on-bg);
+  }
+
+  .sheet-row {
+    width: 100%;
+    min-height: 48px;
+    border: none;
+    background: transparent;
+    color: var(--on-bg);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 8px;
+    border-radius: 14px;
+    cursor: pointer;
+    font-size: 14px;
+    text-align: left;
+  }
+
+  .sheet-row:hover {
+    background: var(--surface-container);
+  }
+
+  .sheet-row .sheet-sub {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--on-surface-variant);
+  }
+
+  /* Calibration Dock (Only visible when explicitly activated from '...' menu) */
+  .calib-dock {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 118px;
+    background: var(--surface-high);
+    border: 1px solid var(--border-subtle);
+    border-radius: 24px;
+    padding: 12px 14px;
+    z-index: 20;
+    transform: translateY(20px);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 260ms var(--ease-spring), opacity 180ms;
+  }
+
+  .calib-dock.open {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .calib-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    font-size: 12.5px;
+  }
+
+  .calib-btns {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+
+  .calib-chip {
+    height: 34px;
+    border-radius: 12px;
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-container);
+    color: var(--on-bg);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  /* Compact Lyrics Bottom Controls */
+  .lyrics-footer {
+    padding: 4px 24px 26px;
+    position: relative;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .play-fab-sm {
+    width: 54px;
+    height: 54px;
+    border-radius: 999px;
+    border: none;
+    background: var(--primary);
+    color: var(--on-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  /* ===== 5-State Overlays (Empty / Loading / Error / Long-Text) ===== */
+  .state-overlay {
+    display: none;
+    position: absolute;
+    inset: 96px 24px 120px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 10px;
+    z-index: 9;
+  }
+
+  .state-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--on-bg);
+  }
+
+  .state-desc {
+    font-size: 13px;
+    color: var(--on-surface-variant);
+    max-width: 240px;
+    line-height: 1.5;
+  }
+
+  .state-cta {
+    margin-top: 6px;
+    height: 40px;
+    padding: 0 20px;
+    border-radius: 999px;
+    border: none;
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .loading-bar {
+    width: 160px;
+    height: 3px;
+    border-radius: 99px;
+    background: var(--outline-variant);
+    overflow: hidden;
+    position: relative;
+  }
+
+  .loading-bar::after {
+    content: "";
+    position: absolute;
+    left: -40%;
+    top: 0;
+    bottom: 0;
+    width: 45%;
+    background: var(--primary);
+    border-radius: 99px;
+    animation: indet 1.2s ease-in-out infinite;
+  }
+
+  @keyframes indet {
+    0% { left: -45%; }
+    100% { left: 105%; }
+  }
+
+  [data-state="empty"] .normal-content { display: none !important; }
+  [data-state="empty"] .state-empty { display: flex !important; }
+
+  [data-state="loading"] .normal-content { opacity: 0.16; pointer-events: none; }
+  [data-state="loading"] .state-loading { display: flex !important; }
+
+  [data-state="error"] .normal-content { display: none !important; }
+  [data-state="error"] .state-error { display: flex !important; }
+
+  /* ===== Corner STOP-GATE 5-State Switcher ===== */
+  .state-switcher {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    background: var(--surface-high);
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    padding: 5px;
+    display: flex;
+    gap: 4px;
+    z-index: 99;
+  }
+
+  .st-btn {
+    border: none;
+    background: transparent;
+    color: var(--on-surface-variant);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 6px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .st-btn.active {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+</style>
+</head>
+<body>
+
+<!-- Reviewer Workbench Bar -->
+<div class="workbench-bar">
+  <div class="wb-title">
+    <h1>Muse v2 · 入口精简与沉浸升级原型（STOP-GATE）</h1>
+    <p>已修复：① 顶栏双三横线撞形 ② 曲库大搜索框改为小胶囊弹性展开 ③ 歌词页默认隐藏「抓歌词 / 校正」工具条</p>
+  </div>
+  <div class="wb-actions">
+    <button class="wb-btn active" id="btnTheme" onclick="toggleTheme()">深夜唱片馆 / 切换浅色</button>
+    <button class="wb-btn" id="btnSearchDemo" onclick="toggleSearchCapsule()">演示：搜索小胶囊展开</button>
+    <button class="wb-btn" id="btnMultiDemo" onclick="toggleMultiSelect()">演示：多选互斥坞</button>
+    <button class="wb-btn" id="btnBrowseDemo" onclick="toggleLyricsBrowse()">演示：歌词浏览去模糊</button>
+    <button class="wb-btn" id="btnInterludeDemo" onclick="toggleInterlude()">演示：间奏呼吸点</button>
+  </div>
+</div>
+
+<!-- 3 Phone Viewports -->
+<div class="stage">
+
+  <!-- ==================== 01. LIBRARY ==================== -->
+  <div class="phone-col">
+    <div class="col-label">
+      <span class="tag">01 · 曲库（单行顶栏 + 搜索小胶囊）</span>
+      <span class="hint">点击右上角放大镜小胶囊体验展开</span>
+    </div>
+    <div class="phone" id="phoneLib">
+      <div class="status-bar">
+        <span class="tnum">15:10</span>
+        <div class="status-right tnum"><span>5G</span><span>86%</span></div>
+      </div>
+
+      <div class="lib-header">
+        <!-- Merged Top Row: 3-Segment Tabs + Compact Expanding Search Capsule -->
+        <div class="lib-top-row" id="libTopRow">
+          <div class="seg-tabs" id="segTabs">
+            <div class="seg-indicator" id="segIndicator"></div>
+            <button class="seg-tab active" onclick="selectLibTab(0)">歌曲</button>
+            <button class="seg-tab" onclick="selectLibTab(1)">专辑</button>
+            <button class="seg-tab" onclick="selectLibTab(2)">艺术家</button>
+          </div>
+          <div class="search-slot-spacer"></div>
+          <div class="search-morph" id="searchMorph" onclick="openSearchCapsule()">
+            <div class="search-icon-btn" title="搜索">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            </div>
+            <div class="search-input-wrap">
+              <input class="search-input" id="libSearchInput" type="text" placeholder="搜索歌曲、专辑、艺术家" oninput="renderSongs()" />
+              <button class="search-close-btn pressable" onclick="closeSearchCapsule(event)" title="收起搜索">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Single-Line Meta + Sort Row -->
+        <div class="lib-subbar" id="libSubbar">
+          <span class="lib-count tnum" id="libCount">154 首歌曲</span>
+          <button class="sort-pill pressable" id="sortPill" onclick="cycleSort()">
+            <svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M4 7h16M4 12h11M4 17h6"/></svg>
+            <span id="sortText">排序：A→Z</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="lib-body" id="libBody">
+        <div class="song-list normal-content" id="songList"></div>
+
+        <!-- Centered Compact Index Bar -->
+        <div class="index-bar normal-content" id="indexBar"></div>
+
+        <!-- Boundary States -->
+        <div class="state-overlay state-empty">
+          <svg class="ico ico-lg" style="color:var(--primary);opacity:.7" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <div class="state-title">曲库还没有歌曲</div>
+          <div class="state-desc">点击下方按钮扫描本地音频文件</div>
+          <button class="state-cta pressable">全盘扫描</button>
+        </div>
+        <div class="state-overlay state-loading">
+          <div class="loading-bar"></div>
+          <div class="state-desc">正在索引本地音频…</div>
+        </div>
+        <div class="state-overlay state-error">
+          <div class="state-title" style="color:var(--error)">无法读取本地音频</div>
+          <div class="state-desc">缺少存储读取权限，请前往授权后重试</div>
+          <button class="state-cta pressable">去授权</button>
+        </div>
+      </div>
+
+      <div class="bottom-scrim"></div>
+      <div class="floating-chrome">
+        <div class="mini-player pressable">
+          <div class="mini-art" style="background:linear-gradient(135deg,#2F4858,#8A6A4A)"></div>
+          <div class="mini-info">
+            <div class="mini-title" id="miniTitle">Wonderful U (Demo Version)</div>
+            <div class="mini-artist" id="miniArtist">AGA · Ginadoll</div>
+          </div>
+          <button class="icon-btn pressable" style="width:36px;height:36px" onclick="togglePlay()">
+            <svg class="ico ico-sm" id="miniPlayIcon" viewBox="0 0 24 24"><path d="M7 5v14M17 5v14"/></svg>
+          </button>
+          <div class="mini-progress"><div class="mini-progress-fill"></div></div>
+        </div>
+        <div class="nav-pill">
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg></div>
+          <div class="nav-item active"><svg class="ico" viewBox="0 0 24 24"><path d="M6 19V9M12 19V5M18 19v-7"/></svg></div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H7a2 2 0 0 0-2 2V4z"/><path d="M5 18h14"/></svg></div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24"><path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2" fill="var(--bg)"/><circle cx="15" cy="16" r="2" fill="var(--bg)"/></svg></div>
+        </div>
+      </div>
+
+      <!-- Mutually Exclusive Selection Dock -->
+      <div class="selection-dock">
+        <div class="dock-top">
+          <button class="dock-link" onclick="toggleMultiSelect()">取消</button>
+          <span class="tnum" style="font-weight:600">已选 <span id="selCount">3</span>/8</span>
+          <button class="dock-link" onclick="selectAllDemo()">全选</button>
+        </div>
+        <div class="dock-actions">
+          <button class="dock-tile pressable">抓歌词</button>
+          <button class="dock-tile primary pressable">加入歌单</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 02. PLAYER (Cover Focus) ==================== -->
+  <div class="phone-col">
+    <div class="col-label">
+      <span class="tag">02 · 播放页（极简顶栏 + 黄金五键）</span>
+      <span class="hint">无重复三横线；点封面切歌词，点 ··· 唤出菜单</span>
+    </div>
+    <div class="phone" id="phonePlayer">
+      <div class="ambient-canvas">
+        <div class="orb orb-a" id="pOrbA"></div>
+        <div class="orb orb-b" id="pOrbB"></div>
+        <div class="grain"></div>
+      </div>
+
+      <div class="status-bar">
+        <span class="tnum">15:10</span>
+        <div class="status-right tnum"><span>5G</span><span>86%</span></div>
+      </div>
+
+      <!-- Clean TopBar: Down Chevron + Subtle 2-Dot Mode Indicator + Single More (...) -->
+      <div class="player-topbar">
+        <button class="icon-btn pressable" title="收起播放器">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="topbar-center">
+          <div class="view-dots pressable" title="封面 / 歌词视图指示">
+            <span class="v-dot active"></span>
+            <span class="v-dot"></span>
+          </div>
+        </div>
+        <button class="icon-btn pressable" onclick="openSheet('playerMoreSheet')" title="更多操作">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>
+          <span class="timer-dot-badge" id="timerBadge"></span>
+        </button>
+      </div>
+
+      <div class="cover-stage normal-content">
+        <div class="cover-card pressable" id="coverCard" onclick="pulseCoverHint()" style="background:linear-gradient(145deg,#2B4353 0%,#493A32 52%,#8E6A49 100%)">
+          <div style="font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:rgba(255,248,238,0.72)">FLAC · 24bit / 48kHz</div>
+          <div id="coverArtLabel" style="font-size:26px;font-weight:700;color:#FFF9EF;margin-top:4px">Ginadoll</div>
+        </div>
+        <div class="cover-hint-pill" id="coverHint">轻点封面切换沉浸歌词</div>
+      </div>
+
+      <div class="track-info-block normal-content">
+        <div class="track-title-lg" id="pTitle">Wonderful U (Demo Version)</div>
+        <div class="track-artist-lg" id="pArtist">AGA · Ginadoll</div>
+      </div>
+
+      <div class="controls-block normal-content">
+        <div class="slider-wrap" id="pSlider" onmousedown="startScrub(event)" ontouchstart="startScrub(event)">
+          <div class="slider-bubble tnum" id="pBubble">1:42</div>
+          <div class="slider-track"><div class="slider-fill" id="pFill"></div></div>
+        </div>
+        <div class="time-row tnum">
+          <span id="pTimeCur">1:42</span>
+          <span id="pTimeTotal">4:03</span>
+        </div>
+
+        <!-- Golden Symmetric 5-Button Transport: Mode | Prev | Play | Next | Queue -->
+        <div class="transport-row">
+          <button class="icon-btn muted pressable" id="btnMode" onclick="cyclePlayMode()" title="播放模式">
+            <svg class="ico" id="modeIcon" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          </button>
+          <button class="icon-btn pressable" onclick="switchTrack(-1)" title="上一曲">
+            <svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M6 6v12"/><path d="M18 6l-9 6 9 6V6z" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <button class="play-fab pressable" onclick="togglePlay()" title="播放/暂停">
+            <svg class="ico ico-lg" id="pPlayIcon" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="2.6"/></svg>
+          </button>
+          <button class="icon-btn pressable" onclick="switchTrack(1)" title="下一曲">
+            <svg class="ico ico-lg" viewBox="0 0 24 24"><path d="M18 6v12"/><path d="M6 6l9 6-9 6V6z" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <!-- Distinct Queue Icon (Note + List) -->
+          <button class="icon-btn muted pressable" onclick="openSheet('queueSheet')" title="播放队列">
+            <svg class="ico" viewBox="0 0 24 24"><path d="M4 6h12M4 11h12M4 16h7"/><path d="M17 19V11l4-1"/><circle cx="15.5" cy="19" r="1.6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Boundary States -->
+      <div class="state-overlay state-empty">
+        <div class="state-title">暂无正在播放的歌曲</div>
+        <div class="state-desc">从曲库任意点选一首歌曲开始播放</div>
+      </div>
+      <div class="state-overlay state-loading">
+        <div class="loading-bar"></div>
+        <div class="state-desc">正在加载音频流…</div>
+      </div>
+      <div class="state-overlay state-error">
+        <div class="state-title" style="color:var(--error)">音频解码失败</div>
+        <div class="state-desc">文件已损坏或已被移除，已跳过当前曲目</div>
+        <button class="state-cta pressable" onclick="switchTrack(1)">播放下一首</button>
+      </div>
+
+      <!-- Player More Sheet (Consolidated Low-Frequency Tools) -->
+      <div class="sheet-scrim" id="playerMoreSheetScrim" onclick="closeSheets()"></div>
+      <div class="bottom-sheet" id="playerMoreSheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-title">播放选项</div>
+        <button class="sheet-row pressable" onclick="toggleSleepTimerDemo()">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9 2h6"/></svg>
+          <span>定时关闭</span>
+          <span class="sheet-sub tnum" id="sleepTimerState">关闭</span>
+        </button>
+        <button class="sheet-row pressable" onclick="closeSheets()">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          <span>加入歌单</span>
+        </button>
+        <button class="sheet-row pressable" onclick="closeSheets()">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 10v6M12 7h.01"/></svg>
+          <span>音频与标签信息</span>
+          <span class="sheet-sub tnum">FLAC · 48kHz</span>
+        </button>
+      </div>
+
+      <!-- Queue Sheet -->
+      <div class="sheet-scrim" id="queueSheetScrim" onclick="closeSheets()"></div>
+      <div class="bottom-sheet" id="queueSheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-title tnum">播放队列 · 3 首</div>
+        <button class="sheet-row pressable" onclick="selectTrack(0);closeSheets()">
+          <span style="color:var(--primary);font-weight:600">Wonderful U (Demo Version)</span>
+          <span class="sheet-sub tnum">4:03</span>
+        </button>
+        <button class="sheet-row pressable" onclick="selectTrack(1);closeSheets()">
+          <span>下完这场雨 (0.8x降速版)</span>
+          <span class="sheet-sub tnum">5:12</span>
+        </button>
+        <button class="sheet-row pressable" onclick="selectTrack(2);closeSheets()">
+          <span>不说 (原来是不说)</span>
+          <span class="sheet-sub tnum">3:48</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 03. IMMERSIVE LYRICS ==================== -->
+  <div class="phone-col">
+    <div class="col-label">
+      <span class="tag">03 · 歌词页（零浮窗全沉浸）</span>
+      <span class="hint">默认隐藏抓歌词与校正；点右上角 ··· 唤出</span>
+    </div>
+    <div class="phone" id="phoneLyrics">
+      <div class="ambient-canvas">
+        <div class="orb orb-a" id="lOrbA"></div>
+        <div class="orb orb-b" id="lOrbB"></div>
+        <div class="grain"></div>
+      </div>
+
+      <div class="status-bar">
+        <span class="tnum">15:10</span>
+        <div class="status-right tnum"><span>5G</span><span>86%</span></div>
+      </div>
+
+      <!-- Clean TopBar: Down + Compact Track Title (tap to cover) + Single More (...) -->
+      <div class="player-topbar">
+        <button class="icon-btn pressable" title="返回封面">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="topbar-center">
+          <div class="lyrics-mini-head pressable" title="轻点返回封面">
+            <div class="lyrics-mini-title" id="lTitle">Wonderful U (Demo Version)</div>
+            <div class="lyrics-mini-artist" id="lArtist">AGA</div>
+          </div>
+        </div>
+        <button class="icon-btn pressable" onclick="openSheet('lyricsMoreSheet')" title="歌词选项">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg>
+        </button>
+      </div>
+
+      <!-- Pure Uncluttered Lyrics Canvas (NO permanent bottom/top pills!) -->
+      <div class="lyrics-canvas normal-content" id="lyricsCanvas" onclick="toggleLyricsBrowse()">
+        <div class="lyric-line d2">When I'm down and out, I feel so alone</div>
+        <div class="lyric-line d1">Looking for a light to guide me home</div>
+        <div class="interlude-dots">
+          <span class="i-dot"></span><span class="i-dot"></span><span class="i-dot"></span>
+        </div>
+        <div class="lyric-line active"><span class="karaoke-text" id="karaokeLine">Cause you're the only one that makes me feel alive</span></div>
+        <div class="lyric-line d1">Every single moment shines like starlight in the dark</div>
+        <div class="lyric-line d2">Holding onto echoes of a quiet midnight song</div>
+        <div class="lyric-line d3">Until the morning breaks across the window glass</div>
+      </div>
+
+      <!-- Hidden-by-default Calibration Dock (only appears when triggered via '...' menu) -->
+      <div class="calib-dock" id="calibDock">
+        <div class="calib-top">
+          <span style="font-weight:600">歌词时间校正 <span class="tnum" id="offsetVal" style="color:var(--primary)">+0ms</span></span>
+          <div style="display:flex;gap:12px">
+            <button class="dock-link" onclick="adjustOffset(0, true)">重置</button>
+            <button class="dock-link" onclick="toggleCalibDock(false)">完成</button>
+          </div>
+        </div>
+        <div class="calib-btns tnum">
+          <button class="calib-chip pressable" onclick="adjustOffset(-500)">-0.5s</button>
+          <button class="calib-chip pressable" onclick="adjustOffset(-100)">-0.1s</button>
+          <button class="calib-chip pressable" onclick="adjustOffset(100)">+0.1s</button>
+          <button class="calib-chip pressable" onclick="adjustOffset(500)">+0.5s</button>
+        </div>
+      </div>
+
+      <!-- Minimal Lyrics Footer Controls -->
+      <div class="lyrics-footer normal-content">
+        <button class="icon-btn muted pressable" onclick="switchTrack(-1)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M6 6v12"/><path d="M18 6l-9 6 9 6V6z" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button class="play-fab-sm pressable" onclick="togglePlay()">
+          <svg class="ico" id="lPlayIcon" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="2.6"/></svg>
+        </button>
+        <button class="icon-btn muted pressable" onclick="switchTrack(1)">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M18 6v12"/><path d="M6 6l9 6-9 6V6z" fill="currentColor" stroke="none"/></svg>
+        </button>
+      </div>
+
+      <!-- Boundary States (Empty state cleanly surfaces '抓歌词' ONLY when missing) -->
+      <div class="state-overlay state-empty">
+        <div class="state-title">暂无歌词</div>
+        <div class="state-desc">未找到本地 LRC 文件，可立即在线匹配</div>
+        <button class="state-cta pressable">抓取歌词</button>
+      </div>
+      <div class="state-overlay state-loading">
+        <div class="loading-bar"></div>
+        <div class="state-desc">正在匹配歌词…</div>
+      </div>
+      <div class="state-overlay state-error">
+        <div class="state-title" style="color:var(--error)">歌词获取失败</div>
+        <div class="state-desc">网络连接超时，请稍后重试</div>
+        <button class="state-cta pressable">重试抓取</button>
+      </div>
+
+      <!-- Lyrics More Sheet (Houses hidden '抓歌词' & '校正') -->
+      <div class="sheet-scrim" id="lyricsMoreSheetScrim" onclick="closeSheets()"></div>
+      <div class="bottom-sheet" id="lyricsMoreSheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-title">歌词工具</div>
+        <button class="sheet-row pressable" onclick="closeSheets();toggleCalibDock(true)">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2" fill="var(--surface-low)"/><circle cx="15" cy="16" r="2" fill="var(--surface-low)"/></svg>
+          <span>歌词时间校正</span>
+          <span class="sheet-sub tnum" id="sheetOffsetLabel">+0ms</span>
+        </button>
+        <button class="sheet-row pressable" onclick="closeSheets()">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <span>重新抓取歌词</span>
+          <span class="sheet-sub">本地 / 在线</span>
+        </button>
+        <button class="sheet-row pressable" onclick="closeSheets();toggleLyricsBrowse()">
+          <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg>
+          <span>切换浏览去模糊</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- STOP-GATE 5-State Switcher -->
+<div class="state-switcher" role="group" aria-label="Prototype states">
+  <button class="st-btn active" onclick="setAppState('normal', this)">Normal</button>
+  <button class="st-btn" onclick="setAppState('empty', this)">Empty</button>
+  <button class="st-btn" onclick="setAppState('loading', this)">Loading</button>
+  <button class="st-btn" onclick="setAppState('error', this)">Error</button>
+  <button class="st-btn" onclick="setAppState('longtext', this)">Long-Text</button>
+</div>
+
+<script>
+  const songsData = [
+    { id: 1, title: "Wonderful U (Demo Version)", artist: "AGA", album: "Ginadoll", dur: "4:03", bg: "linear-gradient(135deg,#2B4353,#8E6A49)", key: "W" },
+    { id: 2, title: "下完这场雨 (0.8x降速版)", artist: "后弦", album: "下完这场雨", dur: "5:12", bg: "linear-gradient(135deg,#3C4C5C,#6E5B4C)", key: "X" },
+    { id: 3, title: "不说 (原来是不说)", artist: "周公", album: "单曲", dur: "3:48", bg: "linear-gradient(135deg,#4A3B32,#8A6848)", key: "B" },
+    { id: 4, title: "スパークル (movie ver.)", artist: "RADWIMPS", album: "君の名は。", dur: "8:54", bg: "linear-gradient(135deg,#243C5A,#5A7A9A)", key: "S" },
+    { id: 5, title: "TIRED OF PROBLEMS", artist: "", album: "Night Drive", dur: "1:49", bg: "linear-gradient(135deg,#2E4A66,#4A6E82)", key: "T" },
+    { id: 6, title: "爱错", artist: "王力宏", album: "心中的日月", dur: "4:00", bg: "linear-gradient(135deg,#333230,#6B5A4B)", key: "A" },
+    { id: 7, title: "Always Online", artist: "林俊杰", album: "JJ陆", dur: "3:43", bg: "linear-gradient(135deg,#3F4C46,#7E6A52)", key: "A" },
+    { id: 8, title: "红尘客栈", artist: "周杰伦", album: "十二新作", dur: "4:30", bg: "linear-gradient(135deg,#2E3B4A,#745D44)", key: "H" }
+  ];
+
+  const tracks = [
+    {
+      title: "Wonderful U (Demo Version)",
+      artist: "AGA",
+      album: "Ginadoll",
+      dur: "4:03",
+      coverBg: "linear-gradient(145deg,#2B4353 0%,#493A32 52%,#8E6A49 100%)",
+      orb1: "rgba(198,160,120,0.26)",
+      orb2: "rgba(96,134,168,0.22)"
+    },
+    {
+      title: "下完这场雨 (0.8x降速版)",
+      artist: "后弦",
+      album: "下完这场雨",
+      dur: "5:12",
+      coverBg: "linear-gradient(145deg,#263442 0%,#3E4952 55%,#7A6654 100%)",
+      orb1: "rgba(118,148,176,0.26)",
+      orb2: "rgba(176,144,114,0.20)"
+    },
+    {
+      title: "不说 (原来是不说)",
+      artist: "周公",
+      album: "单曲",
+      dur: "3:48",
+      coverBg: "linear-gradient(145deg,#3E2D24 0%,#5E4637 52%,#9E7A56 100%)",
+      orb1: "rgba(196,148,104,0.28)",
+      orb2: "rgba(128,96,76,0.22)"
+    }
+  ];
+
+  const sortModes = [
+    { label: "排序：A→Z", keys: ["#", "A", "B", "H", "S", "T", "W", "X"] },
+    { label: "排序：时长↑", keys: ["<3", "3-5", "5-10", "10+"] },
+    { label: "排序：最近", keys: ["今", "周", "月", "年", "旧"] }
+  ];
+
+  let curSort = 0;
+  let curTrack = 0;
+  let isPlaying = true;
+  let isMulti = false;
+  let selectedIds = new Set([1, 2, 3]);
+  let playMode = 0;
+  let offsetMs = 0;
+  let sleepOn = false;
+  let longTextMode = false;
+
+  function renderSongs() {
+    const q = (document.getElementById("libSearchInput").value || "").trim().toLowerCase();
+    const list = document.getElementById("songList");
+    const filtered = songsData.filter(s =>
+      !q || s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q) || s.album.toLowerCase().includes(q)
+    );
+    document.getElementById("libCount").textContent = q ? `找到 ${filtered.length} 首歌曲` : `154 首歌曲`;
+    list.innerHTML = filtered.map(s => {
+      const playing = s.id === curTrack + 1;
+      const sel = selectedIds.has(s.id);
+      const sub = s.artist ? `${s.artist} · ${s.album}` : s.album;
+      const titleText = longTextMode ? `${s.title} — 2026 Remastered Deluxe Studio Edition (Hi-Res)` : s.title;
+      return `
+        <div class="song-row ${playing ? 'playing' : ''} ${isMulti && sel ? 'selected' : ''}" onclick="onSongTap(${s.id})">
+          <div class="sel-check">
+            ${sel ? '<svg class="ico ico-xs" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>' : ''}
+          </div>
+          <div class="art-thumb" style="background:${s.bg}">${s.title.slice(0,1)}</div>
+          <div class="song-meta">
+            <div class="song-title">${titleText}</div>
+            <div class="song-sub">${sub}</div>
+          </div>
+          <div class="song-right">
+            <span class="song-dur tnum">${s.dur}</span>
+            <button class="more-dot-btn" onclick="event.stopPropagation()">
+              <svg class="ico ico-xs" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/></svg>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    const idxBar = document.getElementById("indexBar");
+    const keys = sortModes[curSort].keys;
+    idxBar.innerHTML = keys.map((k, i) => `<div class="idx-item ${i === 1 ? 'active' : ''}">${k}</div>`).join("");
+  }
+
+  function onSongTap(id) {
+    if (isMulti) {
+      if (selectedIds.has(id)) selectedIds.delete(id); else selectedIds.add(id);
+      document.getElementById("selCount").textContent = selectedIds.size;
+      renderSongs();
+    } else if (id <= 3) {
+      selectTrack(id - 1);
+    }
+  }
+
+  function selectLibTab(idx) {
+    document.getElementById("segIndicator").style.transform = `translateX(${idx * 100}%)`;
+    document.querySelectorAll(".seg-tab").forEach((el, i) => el.classList.toggle("active", i === idx));
+    document.getElementById("libSubbar").style.display = idx === 0 ? "flex" : "none";
+  }
+
+  function openSearchCapsule() {
+    const row = document.getElementById("libTopRow");
+    if (!row.classList.contains("search-open")) {
+      row.classList.add("search-open");
+      document.getElementById("btnSearchDemo").classList.add("active");
+      setTimeout(() => document.getElementById("libSearchInput").focus(), 180);
+    }
+  }
+
+  function closeSearchCapsule(e) {
+    if (e) e.stopPropagation();
+    const row = document.getElementById("libTopRow");
+    const input = document.getElementById("libSearchInput");
+    input.value = "";
+    row.classList.remove("search-open");
+    document.getElementById("btnSearchDemo").classList.remove("active");
+    renderSongs();
+  }
+
+  function toggleSearchCapsule() {
+    const row = document.getElementById("libTopRow");
+    if (row.classList.contains("search-open")) closeSearchCapsule(); else openSearchCapsule();
+  }
+
+  function cycleSort() {
+    curSort = (curSort + 1) % sortModes.length;
+    document.getElementById("sortText").textContent = sortModes[curSort].label;
+    renderSongs();
+  }
+
+  function toggleMultiSelect() {
+    isMulti = !isMulti;
+    document.getElementById("phoneLib").classList.toggle("multi-active", isMulti);
+    document.getElementById("libBody").classList.toggle("multi-select", isMulti);
+    document.getElementById("btnMultiDemo").classList.toggle("active", isMulti);
+    renderSongs();
+  }
+
+  function selectAllDemo() {
+    selectedIds = new Set(songsData.map(s => s.id));
+    document.getElementById("selCount").textContent = selectedIds.size;
+    renderSongs();
+  }
+
+  function toggleTheme() {
+    const root = document.documentElement;
+    const isDark = root.getAttribute("data-theme") === "dark";
+    root.setAttribute("data-theme", isDark ? "light" : "dark");
+    document.getElementById("btnTheme").textContent = isDark ? "米色简约风 / 切换深色" : "深夜唱片馆 / 切换浅色";
+  }
+
+  function togglePlay() {
+    isPlaying = !isPlaying;
+    document.getElementById("phonePlayer").classList.toggle("paused", !isPlaying);
+    document.getElementById("phoneLyrics").classList.toggle("paused", !isPlaying);
+    const pauseSvg = '<path d="M8 5v14M16 5v14" stroke-width="2.6"/>';
+    const playSvg = '<path d="M8 5l11 7-11 7V5z" fill="currentColor" stroke="none"/>';
+    document.getElementById("pPlayIcon").innerHTML = isPlaying ? pauseSvg : playSvg;
+    document.getElementById("lPlayIcon").innerHTML = isPlaying ? pauseSvg : playSvg;
+    document.getElementById("miniPlayIcon").innerHTML = isPlaying ? '<path d="M7 5v14M17 5v14"/>' : '<path d="M7 5l11 7-11 7V5z" fill="currentColor" stroke="none"/>';
+  }
+
+  function selectTrack(idx) {
+    curTrack = (idx + tracks.length) % tracks.length;
+    const t = tracks[curTrack];
+    const titleDisp = longTextMode ? `${t.title} — Extended Collector's Edition` : t.title;
+    document.getElementById("pTitle").textContent = titleDisp;
+    document.getElementById("pArtist").textContent = `${t.artist} · ${t.album}`;
+    document.getElementById("lTitle").textContent = titleDisp;
+    document.getElementById("lArtist").textContent = t.artist;
+    document.getElementById("miniTitle").textContent = titleDisp;
+    document.getElementById("miniArtist").textContent = `${t.artist} · ${t.album}`;
+    document.getElementById("pTimeTotal").textContent = t.dur;
+    document.getElementById("coverArtLabel").textContent = t.album;
+    document.getElementById("coverCard").style.background = t.coverBg;
+    ["pOrbA", "lOrbA"].forEach(id => document.getElementById(id).style.background = `radial-gradient(circle, ${t.orb1} 0%, transparent 70%)`);
+    ["pOrbB", "lOrbB"].forEach(id => document.getElementById(id).style.background = `radial-gradient(circle, ${t.orb2} 0%, transparent 70%)`);
+    renderSongs();
+  }
+
+  function switchTrack(dir) {
+    const card = document.getElementById("coverCard");
+    card.classList.add(dir > 0 ? "swap-next" : "swap-prev");
+    setTimeout(() => {
+      selectTrack(curTrack + dir);
+      card.classList.remove("swap-next", "swap-prev");
+    }, 150);
+  }
+
+  function pulseCoverHint() {
+    const h = document.getElementById("coverHint");
+    h.textContent = "→ 已切换至右侧 03 沉浸歌词视图";
+    setTimeout(() => h.textContent = "轻点封面切换沉浸歌词", 1600);
+  }
+
+  function cyclePlayMode() {
+    playMode = (playMode + 1) % 3;
+    const ico = document.getElementById("modeIcon");
+    if (playMode === 0) ico.innerHTML = '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>';
+    if (playMode === 1) ico.innerHTML = '<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>';
+    if (playMode === 2) ico.innerHTML = '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/><path d="M11.5 10l1.5-1v6"/>';
+  }
+
+  function openSheet(id) {
+    closeSheets();
+    document.getElementById(id).classList.add("open");
+    document.getElementById(id + "Scrim").classList.add("open");
+  }
+
+  function closeSheets() {
+    document.querySelectorAll(".bottom-sheet, .sheet-scrim").forEach(el => el.classList.remove("open"));
+  }
+
+  function toggleSleepTimerDemo() {
+    sleepOn = !sleepOn;
+    document.getElementById("sleepTimerState").textContent = sleepOn ? "29:45" : "关闭";
+    document.getElementById("timerBadge").classList.toggle("on", sleepOn);
+  }
+
+  function toggleCalibDock(show) {
+    document.getElementById("calibDock").classList.toggle("open", show);
+  }
+
+  function adjustOffset(delta, reset = false) {
+    offsetMs = reset ? 0 : offsetMs + delta;
+    const txt = (offsetMs >= 0 ? "+" : "") + offsetMs + "ms";
+    document.getElementById("offsetVal").textContent = txt;
+    document.getElementById("sheetOffsetLabel").textContent = txt;
+  }
+
+  function toggleLyricsBrowse() {
+    const c = document.getElementById("lyricsCanvas");
+    const on = c.classList.toggle("browsing");
+    document.getElementById("btnBrowseDemo").classList.toggle("active", on);
+  }
+
+  function toggleInterlude() {
+    const c = document.getElementById("lyricsCanvas");
+    const on = c.classList.toggle("interlude");
+    document.getElementById("btnInterludeDemo").classList.toggle("active", on);
+  }
+
+  function setAppState(state, btn) {
+    document.querySelectorAll(".st-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    longTextMode = (state === "longtext");
+    document.documentElement.setAttribute("data-state", longTextMode ? "normal" : state);
+    selectTrack(curTrack);
+  }
+
+  /* Progress Bar Scrub */
+  function startScrub(e) {
+    const wrap = document.getElementById("pSlider");
+    wrap.classList.add("dragging");
+    const update = (clientX) => {
+      const rect = wrap.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      document.getElementById("pFill").style.width = (ratio * 100) + "%";
+      const bubble = document.getElementById("pBubble");
+      bubble.style.left = (ratio * 100) + "%";
+      const sec = Math.round(ratio * 243);
+      const t = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+      bubble.textContent = t;
+      document.getElementById("pTimeCur").textContent = t;
+    };
+    update(e.touches ? e.touches[0].clientX : e.clientX);
+    const onMove = (ev) => update(ev.touches ? ev.touches[0].clientX : ev.clientX);
+    const onUp = () => {
+      wrap.classList.remove("dragging");
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("touchmove", onMove);
+      window.removeEventListener("touchend", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    window.addEventListener("touchmove", onMove);
+    window.addEventListener("touchend", onUp);
+  }
+
+  /* Continuous Smooth Karaoke Sweep */
+  let sweep = 18;
+  setInterval(() => {
+    if (!isPlaying) return;
+    sweep = (sweep + 0.7) % 112;
+    const el = document.getElementById("karaokeLine");
+    if (el) el.style.setProperty("--sweep", sweep.toFixed(1) + "%");
+  }, 50);
+
+  renderSongs();
+</script>
+</body>
+</html>

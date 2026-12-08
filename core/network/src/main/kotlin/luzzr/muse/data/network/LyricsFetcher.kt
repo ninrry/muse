@@ -4,6 +4,7 @@ import luzzr.muse.domain.lyrics.LrcParser
 import luzzr.muse.domain.lyrics.LyricsSearchClient
 import luzzr.muse.domain.model.LyricsResult
 import okhttp3.OkHttpClient
+import okio.ByteString.Companion.decodeBase64
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.Collections
@@ -12,6 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 
 class LyricsFetcher(
     private val okHttpClient: OkHttpClient
@@ -21,8 +23,10 @@ class LyricsFetcher(
         private const val BASE_URL = "https://lrclib.net/api"
         private const val MAX_CACHE_SIZE = 50
         private const val MAX_CONCURRENT_REQUESTS = 5
+        private const val CANDIDATE_SOURCE_TIMEOUT_MS = 6_000L
     }
 
+    private val neteaseSource by lazy { NeteaseLyricsSource(okHttpClient) }
     private val kugouSource by lazy { KugouLyricsSource(okHttpClient) }
     private val kuwoSource by lazy { KuwoLyricsSource(okHttpClient) }
 
@@ -115,8 +119,7 @@ class LyricsFetcher(
     private suspend fun tryNetease(title: String, artist: String?, album: String?): LyricsResult? =
         safeCall("LyricsFetcher", "tryNetease") {
             networkSemaphore.withPermit {
-                val source = NeteaseLyricsSource(okHttpClient)
-                source.fetch(title, artist, album)
+                neteaseSource.fetch(title, artist, album)
             }
         }
 
@@ -175,7 +178,7 @@ class LyricsFetcher(
                 }
             }
 
-            val netease = NeteaseLyricsSource(okHttpClient).fetch(title, null, null)
+            val netease = neteaseSource.fetch(title, null, null)
             if (netease != null && netease.syncedLines.isNotEmpty()) {
                 return@withPermit netease.copy(source = "netease")
             }
@@ -257,8 +260,10 @@ class LyricsFetcher(
             ?.optString("lyric", "")
             ?.takeIf { it.isNotBlank() }
             ?: return null
-        val decoded = android.util.Base64.decode(base64Lyrics, android.util.Base64.DEFAULT)
-        return String(decoded, Charsets.UTF_8)
+        return base64Lyrics
+            .filterNot { it.isWhitespace() }
+            .decodeBase64()
+            ?.utf8()
     }
 
     private fun buildSearchQuery(title: String, artist: String?): String {
@@ -393,13 +398,46 @@ class LyricsFetcher(
                 out.putIfAbsent(keyOf(r), r)
             }
 
-            // 优先采集 QQ / 网易，再 lrclib 多结果与其它源
-            add(tryQQMusic(title, cleanArtist)?.copy(source = "qq"))
-            add(tryNetease(title, cleanArtist, cleanAlbum)?.copy(source = "netease"))
-            searchAll(cleanTitle, cleanArtist).forEach { add(it.copy(source = "lrclib")) }
-            add(tryLrclibExact(cleanTitle, cleanArtist, cleanAlbum)?.copy(source = "lrclib"))
-            add(tryKugou(title, cleanArtist, cleanAlbum)?.copy(source = "kugou"))
-            add(tryKuwo(title, cleanArtist, cleanAlbum)?.copy(source = "kuwo"))
+            // 并发采集各音源结果（单源超时不拖慢整体）
+            coroutineScope {
+                val qqDeferred = async {
+                    withTimeoutOrNull(CANDIDATE_SOURCE_TIMEOUT_MS) {
+                        tryQQMusic(title, cleanArtist)?.copy(source = "qq")
+                    }
+                }
+                val neteaseDeferred = async {
+                    withTimeoutOrNull(CANDIDATE_SOURCE_TIMEOUT_MS) {
+                        tryNetease(title, cleanArtist, cleanAlbum)?.copy(source = "netease")
+                    }
+                }
+                val lrclibSearchDeferred = async {
+                    withTimeoutOrNull(CANDIDATE_SOURCE_TIMEOUT_MS) {
+                        searchAll(cleanTitle, cleanArtist).map { it.copy(source = "lrclib") }
+                    } ?: emptyList()
+                }
+                val lrclibExactDeferred = async {
+                    withTimeoutOrNull(CANDIDATE_SOURCE_TIMEOUT_MS) {
+                        tryLrclibExact(cleanTitle, cleanArtist, cleanAlbum)?.copy(source = "lrclib")
+                    }
+                }
+                val kugouDeferred = async {
+                    withTimeoutOrNull(CANDIDATE_SOURCE_TIMEOUT_MS) {
+                        tryKugou(title, cleanArtist, cleanAlbum)?.copy(source = "kugou")
+                    }
+                }
+                val kuwoDeferred = async {
+                    withTimeoutOrNull(CANDIDATE_SOURCE_TIMEOUT_MS) {
+                        tryKuwo(title, cleanArtist, cleanAlbum)?.copy(source = "kuwo")
+                    }
+                }
+
+                add(qqDeferred.await())
+                add(neteaseDeferred.await())
+                lrclibSearchDeferred.await().forEach { add(it) }
+                add(lrclibExactDeferred.await())
+                add(kugouDeferred.await())
+                add(kuwoDeferred.await())
+            }
 
             fun sourceRank(source: String): Int = when (source) {
                 "qq" -> 3

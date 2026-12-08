@@ -7,7 +7,6 @@ import luzzr.muse.core.log.MuseLog
 import luzzr.muse.domain.model.LrcLine
 import luzzr.muse.domain.model.LyricsResult
 import luzzr.muse.domain.model.Song
-import luzzr.muse.domain.repository.ArtworkRepository
 import luzzr.muse.media.PlaybackActionController
 import luzzr.muse.media.PlaybackController
 import luzzr.muse.media.PlaybackRepeatMode
@@ -19,7 +18,6 @@ import luzzr.muse.ui.state.UiText
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -33,7 +31,6 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
     private val playbackController: PlaybackController,
-    private val artworkRepository: ArtworkRepository,
     private val lyricsHolder: PlayerLyricsController,
     private val sessionRestoreManager: SessionRestoreController,
     private val playbackActionController: PlaybackActionController
@@ -88,31 +85,17 @@ class PlayerViewModel @Inject constructor(
         lyricsHolder.bind(viewModelScope, progress)
 
         viewModelScope.launch {
-            delay(800)
-            if (currentPlaylist.value.isEmpty() && playbackController.hasSavedSession()) {
-                MuseLog.w("PlayerViewModel", "init: playlist empty, restoring saved session")
-                sessionRestoreManager.restoreIfNeeded()
-            }
-        }
-
-        viewModelScope.launch {
             currentSong.collectLatest { song ->
                 lyricsSearchJob?.cancel()
                 lyricsApplyJob?.cancel()
                 _lyricsSearch.value = LyricsSearchUi()
                 if (song != null) {
                     lyricsHolder.loadLyrics(song)
-                    ensureArtwork(song)
                 } else {
                     lyricsHolder.clear()
                 }
             }
         }
-    }
-
-    private suspend fun ensureArtwork(song: Song) {
-        MuseLog.d("PlayerViewModel", "ensureArtwork: generating default cover for song=${song.id}")
-        artworkRepository.generateDefaultCoverForSong(song)
     }
 
     fun resetLyrics() {
@@ -287,23 +270,24 @@ class PlayerViewModel @Inject constructor(
      * 播放模式三态循环：顺序(列表循环) → 乱序(随机) → 单曲循环 → 顺序
      */
     fun cyclePlayMode() {
-        val isShuffle = shuffleMode.value
-        val isRepeatOne = repeatMode.value == PlaybackRepeatMode.ONE
+        val state = playbackController.state.value
+        val isShuffle = state.shuffleEnabled
+        val isRepeatOne = state.repeatMode == PlaybackRepeatMode.ONE
 
         when {
             // 顺序 → 乱序
             !isShuffle && !isRepeatOne -> {
                 setRepeatMode(PlaybackRepeatMode.ALL)
-                if (!shuffleMode.value) toggleShuffle()
+                if (!playbackController.state.value.shuffleEnabled) toggleShuffle()
             }
             // 乱序 → 单曲循环
             isShuffle -> {
-                if (shuffleMode.value) toggleShuffle()
+                if (playbackController.state.value.shuffleEnabled) toggleShuffle()
                 setRepeatMode(PlaybackRepeatMode.ONE)
             }
             // 单曲循环 → 顺序
             else -> {
-                if (shuffleMode.value) toggleShuffle()
+                if (playbackController.state.value.shuffleEnabled) toggleShuffle()
                 setRepeatMode(PlaybackRepeatMode.ALL)
             }
         }

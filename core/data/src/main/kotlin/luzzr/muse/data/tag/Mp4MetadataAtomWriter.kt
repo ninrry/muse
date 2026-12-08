@@ -6,8 +6,13 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 internal object Mp4MetadataAtomWriter {
+
+    private data class TrackNumberValue(val track: Int)
 
     fun writeTextMetadata(
         file: File,
@@ -15,7 +20,9 @@ internal object Mp4MetadataAtomWriter {
         artist: String? = null,
         album: String? = null,
         year: Int? = null,
-        genre: String? = null
+        genre: String? = null,
+        albumArtist: String? = null,
+        trackNumber: Int? = null
     ): Boolean {
         return writeTextMetadata(
             sourceFile = file,
@@ -24,7 +31,9 @@ internal object Mp4MetadataAtomWriter {
             artist = artist,
             album = album,
             year = year,
-            genre = genre
+            genre = genre,
+            albumArtist = albumArtist,
+            trackNumber = trackNumber
         )
     }
 
@@ -35,7 +44,9 @@ internal object Mp4MetadataAtomWriter {
         artist: String? = null,
         album: String? = null,
         year: Int? = null,
-        genre: String? = null
+        genre: String? = null,
+        albumArtist: String? = null,
+        trackNumber: Int? = null
     ): Boolean {
         val updates = linkedMapOf<Int, Any?>()
         title?.let { updates[ATOM_TITLE] = it }
@@ -43,7 +54,36 @@ internal object Mp4MetadataAtomWriter {
         album?.let { updates[ATOM_ALBUM] = it }
         genre?.let { updates[ATOM_GENRE] = it }
         year?.let { updates[ATOM_YEAR] = it.toString() }
+        albumArtist?.let { updates[ATOM_ALBUM_ARTIST] = it }
+        trackNumber?.takeIf { it > 0 }?.let { updates[ATOM_TRACK] = TrackNumberValue(it) }
         return writeMetadata(sourceFile, targetFile, updates)
+    }
+
+    fun writeLyrics(sourceFile: File, targetFile: File, lyrics: String?): Boolean {
+        val updates = mapOf<Int, Any?>(ATOM_LYRICS to lyrics?.takeIf { it.isNotBlank() })
+        return writeMetadata(sourceFile, targetFile, updates)
+    }
+
+    fun readLyrics(file: File): String? {
+        return try {
+            val fileLength = file.length()
+            val topLevel = parseTopLevelBoxes(file, fileLength)
+            val moov = topLevel.firstOrNull { it.type == ATOM_MOOV } ?: return null
+            val oldMoovSize = moov.end - moov.start
+            if (oldMoovSize <= 0L || oldMoovSize > MAX_MOOV_BYTES) return null
+            val moovData = readFileRange(file, moov.start, oldMoovSize.toInt())
+            val moovPayload = moovData.copyOfRange(moov.headerSize, moovData.size)
+
+            val ilst = findIlstInMoov(moovPayload) ?: return null
+            val lyricsBox = findBoxInPayload(ilst.payload(), ATOM_LYRICS) ?: return null
+            val dataBox = findBoxInPayload(lyricsBox.payload(), ATOM_DATA) ?: return null
+            val dataPayload = dataBox.payload()
+            if (dataPayload.size < 8) return null
+            String(dataPayload.copyOfRange(8, dataPayload.size), Charsets.UTF_8).takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            MuseLog.e("Mp4MetadataAtomWriter", "readLyrics failed", e)
+            null
+        }
     }
 
     fun writeArtwork(sourceFile: File, targetFile: File, artworkBytes: ByteArray?, mimeType: String? = null): Boolean {
@@ -75,9 +115,8 @@ internal object Mp4MetadataAtomWriter {
 
             var newMoov = makeBox(ATOM_MOOV, updateMoovPayload(oldMoovPayload, updates, artworkMimeType))
             val delta = newMoov.size - oldMoov.size
-            val firstMdat = topLevel.firstOrNull { it.type == ATOM_MDAT }
-            if (delta != 0 && firstMdat != null && firstMdat.start > moov.start) {
-                newMoov = adjustChunkOffsets(newMoov, delta.toLong())
+            if (delta != 0) {
+                newMoov = adjustChunkOffsets(newMoov, delta.toLong(), moov.end)
             }
 
             rewriteFileWithMoov(sourceFile, targetFile, sourceLength, moov, newMoov)
@@ -207,12 +246,20 @@ internal object Mp4MetadataAtomWriter {
         val metaInUdta = udta?.let { findBoxInPayload(it.payload(), ATOM_META) }
         val meta = metaInUdta ?: findBoxInPayload(moovPayload, ATOM_META) ?: return null
         val metaPayload = meta.payload()
-        val metaChildren = if (metaPayload.size >= FULL_BOX_HEADER_SIZE) {
-            metaPayload.copyOfRange(FULL_BOX_HEADER_SIZE, metaPayload.size)
+        val headerOffset = if (isFullBoxMeta(metaPayload) && metaPayload.size >= FULL_BOX_HEADER_SIZE) {
+            FULL_BOX_HEADER_SIZE
         } else {
-            metaPayload
+            0
         }
-        return findBoxInPayload(metaChildren, ATOM_ILST) ?: findBoxInPayload(metaPayload, ATOM_ILST)
+        val metaChildren = metaPayload.copyOfRange(headerOffset, metaPayload.size)
+        return findBoxInPayload(metaChildren, ATOM_ILST)
+    }
+
+    private fun isFullBoxMeta(payload: ByteArray): Boolean {
+        if (payload.size < BOX_HEADER_SIZE) return true
+        val firstSize = readUInt32(payload, 0)
+        val firstType = readInt32(payload, 4)
+        return !(firstSize in BOX_HEADER_SIZE.toLong()..payload.size.toLong() && firstType in QUICKTIME_META_CHILDREN)
     }
 
     fun getDurationMs(file: File): Long {
@@ -302,13 +349,13 @@ internal object Mp4MetadataAtomWriter {
         val parent = targetFile.parentFile ?: throw IOException("MP4 target file has no parent directory")
         val stamp = System.nanoTime()
         val rewritten = File(parent, ".${targetFile.name}.muse-mp4-$stamp.tmp")
-        val backup = File(parent, ".${targetFile.name}.muse-mp4-$stamp.bak")
         try {
             FileOutputStream(rewritten).use { output ->
                 copyRange(sourceFile, output, 0L, moov.start)
                 output.write(newMoov)
                 copyRange(sourceFile, output, moov.end, sourceLength - moov.end)
                 output.flush()
+                output.fd.sync()
             }
 
             val expectedLength = sourceLength - (moov.end - moov.start) + newMoov.size
@@ -316,29 +363,22 @@ internal object Mp4MetadataAtomWriter {
                 throw IOException("MP4 rewrite length mismatch: expected=$expectedLength actual=${rewritten.length()}")
             }
 
-            if (!sourceFile.samePathAs(targetFile)) {
-                if (targetFile.exists() && !targetFile.delete()) {
-                    throw IOException("Unable to replace existing MP4 target file")
-                }
-                if (!rewritten.renameTo(targetFile)) {
-                    throw IOException("Unable to move rewritten MP4 target into place")
-                }
-                return
+            try {
+                Files.move(
+                    rewritten.toPath(),
+                    targetFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(
+                    rewritten.toPath(),
+                    targetFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING
+                )
             }
-
-            if (!targetFile.renameTo(backup)) {
-                throw IOException("Unable to stage original MP4 file for replacement")
-            }
-            if (!rewritten.renameTo(targetFile)) {
-                backup.renameTo(targetFile)
-                throw IOException("Unable to replace MP4 file after metadata rewrite")
-            }
-            backup.delete()
         } catch (e: Exception) {
             rewritten.delete()
-            if (!targetFile.exists() && backup.exists()) {
-                backup.renameTo(targetFile)
-            }
             throw e
         }
     }
@@ -366,6 +406,17 @@ internal object Mp4MetadataAtomWriter {
     }
 
     private fun updateMoovPayload(payload: ByteArray, updates: Map<Int, Any?>, artworkMimeType: String?): ByteArray {
+        val udta = findBoxInPayload(payload, ATOM_UDTA)
+        val udtaHasMeta = udta?.let { findBoxInPayload(it.payload(), ATOM_META) != null } == true
+        val directMeta = findBoxInPayload(payload, ATOM_META)
+        if (!udtaHasMeta && directMeta != null) {
+            return replaceOrAppend(
+                payload = payload,
+                targetType = ATOM_META,
+                replace = { box -> updateMetaBox(box, updates, artworkMimeType) },
+                append = { makeMetaBox(makeIlstBox(updates, artworkMimeType)) }
+            )
+        }
         return replaceOrAppend(
             payload = payload,
             targetType = ATOM_UDTA,
@@ -385,13 +436,17 @@ internal object Mp4MetadataAtomWriter {
 
     private fun updateMetaBox(box: Mp4Box, updates: Map<Int, Any?>, artworkMimeType: String?): ByteArray {
         val payload = box.payload()
-        val fullBoxHeader = if (payload.size >= FULL_BOX_HEADER_SIZE) {
+        val fullBox = isFullBoxMeta(payload)
+        val fullBoxHeader = if (!fullBox) {
+            ByteArray(0)
+        } else if (payload.size >= FULL_BOX_HEADER_SIZE) {
             payload.copyOfRange(0, FULL_BOX_HEADER_SIZE)
         } else {
             ByteArray(FULL_BOX_HEADER_SIZE)
         }
-        val children = if (payload.size >= FULL_BOX_HEADER_SIZE) {
-            payload.copyOfRange(FULL_BOX_HEADER_SIZE, payload.size)
+        val childrenStart = fullBoxHeader.size
+        val children = if (payload.size > childrenStart) {
+            payload.copyOfRange(childrenStart, payload.size)
         } else {
             ByteArray(0)
         }
@@ -406,7 +461,9 @@ internal object Mp4MetadataAtomWriter {
             append = { makeIlstBox(updates, artworkMimeType) }
         )
         val output = ByteArrayOutputStream()
-        output.write(fullBoxHeader)
+        if (fullBoxHeader.isNotEmpty()) {
+            output.write(fullBoxHeader)
+        }
         if (!hasHdlr) output.write(makeHdlrBox())
         output.write(childrenWithIlst)
         return makeBox(ATOM_META, output.toByteArray())
@@ -448,9 +505,28 @@ internal object Mp4MetadataAtomWriter {
                 is ByteArray -> {
                     output.write(makeImageItemBox(type, value, artworkMimeType))
                 }
+                is TrackNumberValue -> {
+                    output.write(makeTrackItemBox(type, value.track))
+                }
             }
         }
         return makeBox(ATOM_ILST, output.toByteArray())
+    }
+
+    private fun makeTrackItemBox(type: Int, track: Int): ByteArray {
+        val dataPayload = ByteArrayOutputStream().apply {
+            writeUInt32(0L)
+            writeUInt32(0L)
+            write(0)
+            write(0)
+            write((track ushr 8) and 0xFF)
+            write(track and 0xFF)
+            write(0)
+            write(0)
+            write(0)
+            write(0)
+        }.toByteArray()
+        return makeBox(type, makeBox(ATOM_DATA, dataPayload))
     }
 
     private fun makeTextItemBox(type: Int, value: String): ByteArray {
@@ -517,50 +593,57 @@ internal object Mp4MetadataAtomWriter {
         return output.toByteArray()
     }
 
-    private fun adjustChunkOffsets(moovBox: ByteArray, delta: Long): ByteArray {
+    private fun adjustChunkOffsets(moovBox: ByteArray, delta: Long, originalMoovEnd: Long): ByteArray {
         val adjusted = moovBox.copyOf()
-        adjustOffsetsInContainer(adjusted, BOX_HEADER_SIZE, adjusted.size, delta)
+        adjustOffsetsInContainer(adjusted, BOX_HEADER_SIZE, adjusted.size, delta, originalMoovEnd)
         return adjusted
     }
 
-    private fun adjustOffsetsInContainer(data: ByteArray, start: Int, end: Int, delta: Long) {
+    private fun adjustOffsetsInContainer(data: ByteArray, start: Int, end: Int, delta: Long, originalMoovEnd: Long) {
         for (box in parseBoxes(data, start, end)) {
             val payloadStart = box.start + box.headerSize
             when (box.type) {
-                ATOM_STCO -> adjustStco(data, payloadStart, box.end, delta)
-                ATOM_CO64 -> adjustCo64(data, payloadStart, box.end, delta)
+                ATOM_STCO -> adjustStco(data, payloadStart, box.end, delta, originalMoovEnd)
+                ATOM_CO64 -> adjustCo64(data, payloadStart, box.end, delta, originalMoovEnd)
                 ATOM_META -> {
-                    if (payloadStart + FULL_BOX_HEADER_SIZE <= box.end) {
-                        adjustOffsetsInContainer(data, payloadStart + FULL_BOX_HEADER_SIZE, box.end, delta)
+                    val headerOffset = if (isFullBoxMeta(box.payload())) FULL_BOX_HEADER_SIZE else 0
+                    if (payloadStart + headerOffset <= box.end) {
+                        adjustOffsetsInContainer(data, payloadStart + headerOffset, box.end, delta, originalMoovEnd)
                     }
                 }
-                in CONTAINER_ATOMS -> adjustOffsetsInContainer(data, payloadStart, box.end, delta)
+                in CONTAINER_ATOMS -> adjustOffsetsInContainer(data, payloadStart, box.end, delta, originalMoovEnd)
             }
         }
     }
 
-    private fun adjustStco(data: ByteArray, payloadStart: Int, end: Int, delta: Long) {
+    private fun adjustStco(data: ByteArray, payloadStart: Int, end: Int, delta: Long, originalMoovEnd: Long) {
         if (payloadStart + 8 > end) return
         val count = readUInt32(data, payloadStart + 4).toInt()
         var offset = payloadStart + 8
         repeat(count) {
             if (offset + 4 > end) return
-            val adjusted = readUInt32(data, offset) + delta
-            require(adjusted in 0..UINT_MAX) { "stco offset out of range after metadata write" }
-            writeUInt32(data, offset, adjusted)
+            val chunkOffset = readUInt32(data, offset)
+            if (chunkOffset >= originalMoovEnd) {
+                val adjusted = chunkOffset + delta
+                require(adjusted in 0..UINT_MAX) { "stco offset out of range after metadata write" }
+                writeUInt32(data, offset, adjusted)
+            }
             offset += 4
         }
     }
 
-    private fun adjustCo64(data: ByteArray, payloadStart: Int, end: Int, delta: Long) {
+    private fun adjustCo64(data: ByteArray, payloadStart: Int, end: Int, delta: Long, originalMoovEnd: Long) {
         if (payloadStart + 8 > end) return
         val count = readUInt32(data, payloadStart + 4).toInt()
         var offset = payloadStart + 8
         repeat(count) {
             if (offset + 8 > end) return
-            val adjusted = readUInt64(data, offset) + delta
-            require(adjusted >= 0) { "co64 offset out of range after metadata write" }
-            writeUInt64(data, offset, adjusted)
+            val chunkOffset = readUInt64(data, offset)
+            if (chunkOffset >= originalMoovEnd) {
+                val adjusted = chunkOffset + delta
+                require(adjusted >= 0) { "co64 offset out of range after metadata write" }
+                writeUInt64(data, offset, adjusted)
+            }
             offset += 8
         }
     }
@@ -714,9 +797,11 @@ internal object Mp4MetadataAtomWriter {
     private val ATOM_GENRE = fourCc(0xA9, 'g'.code, 'e'.code, 'n'.code)
     private val ATOM_HDLR = fourCc('h'.code, 'd'.code, 'l'.code, 'r'.code)
     private val ATOM_ILST = fourCc('i'.code, 'l'.code, 's'.code, 't'.code)
-    private val ATOM_MDAT = fourCc('m'.code, 'd'.code, 'a'.code, 't'.code)
+    private val ATOM_KEYS = fourCc('k'.code, 'e'.code, 'y'.code, 's'.code)
+    private val ATOM_LYRICS = fourCc(0xA9, 'l'.code, 'y'.code, 'r'.code)
     private val ATOM_MDIR = fourCc('m'.code, 'd'.code, 'i'.code, 'r'.code)
     private val ATOM_META = fourCc('m'.code, 'e'.code, 't'.code, 'a'.code)
+    private val ATOM_MHDR = fourCc('m'.code, 'h'.code, 'd'.code, 'r'.code)
     private val ATOM_MOOV = fourCc('m'.code, 'o'.code, 'o'.code, 'v'.code)
     private val ATOM_MVHD = fourCc('m'.code, 'v'.code, 'h'.code, 'd'.code)
     private val ATOM_STCO = fourCc('s'.code, 't'.code, 'c'.code, 'o'.code)
@@ -725,6 +810,8 @@ internal object Mp4MetadataAtomWriter {
     private val ATOM_YEAR = fourCc(0xA9, 'd'.code, 'a'.code, 'y'.code)
     private val ATOM_ALBUM_ARTIST = fourCc('a'.code, 'A'.code, 'R'.code, 'T'.code)
     private val ATOM_TRACK = fourCc('t'.code, 'r'.code, 'k'.code, 'n'.code)
+
+    private val QUICKTIME_META_CHILDREN = setOf(ATOM_HDLR, ATOM_ILST, ATOM_KEYS, ATOM_MHDR)
 
     private val CONTAINER_ATOMS = setOf(
         fourCc('d'.code, 'i'.code, 'n'.code, 'f'.code),

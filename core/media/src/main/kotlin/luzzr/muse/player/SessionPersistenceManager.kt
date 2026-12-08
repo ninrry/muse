@@ -89,7 +89,12 @@ class SessionPersistenceManager @javax.inject.Inject constructor() {
     }
 
     fun clearSavedSession() {
-        sessionPrefs?.edit { clear() }
+        sessionPrefs?.edit {
+            remove("last_playlist_ids")
+            remove("has_session")
+            remove("last_index")
+            remove("last_position")
+        }
         lastSavedPlaylistHash = null
     }
 }

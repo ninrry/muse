@@ -13,6 +13,7 @@ import luzzr.muse.domain.model.ReadAlongMarker
 import luzzr.muse.domain.model.ReadAlongProgress
 import luzzr.muse.domain.model.ReadAlongReadingStats
 import luzzr.muse.domain.model.ReadAlongSearchHit
+import luzzr.muse.domain.model.ReadAlongSettings
 import luzzr.muse.domain.model.ReadAlongShelfFilter
 import luzzr.muse.domain.model.ReadAlongSortOrder
 import luzzr.muse.domain.model.ReadAlongTextIndex
@@ -55,4 +56,7 @@ interface ReadAlongRepository {
     suspend fun searchAllBooks(query: String): List<ReadAlongSearchHit>
 
     suspend fun exportAnnotations(bookId: String, format: AnnotationExportFormat): String
+
+    suspend fun getDefaultSettings(): ReadAlongSettings = ReadAlongSettings()
+    suspend fun saveDefaultSettings(settings: ReadAlongSettings) = Unit
 }

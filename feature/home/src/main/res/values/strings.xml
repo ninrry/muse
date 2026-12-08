@@ -37,4 +37,11 @@
     <string name="playlist_description_hint">歌单描述（可选）</string>
     <string name="dialog_save">保存</string>
     <string name="dialog_delete">删除</string>
+    <string name="playlist_updated">歌单已更新</string>
+    <string name="playlist_update_failed">更新失败</string>
+    <string name="playlist_delete_failed">删除失败</string>
+    <string name="playlist_cover_updated">封面已更新</string>
+    <string name="playlist_cover_update_failed">封面更新失败</string>
+    <string name="playlist_song_removed">已从歌单移除</string>
+    <string name="playlist_song_remove_failed">移除失败</string>
 </resources>

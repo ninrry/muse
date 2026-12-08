@@ -9,7 +9,11 @@ import androidx.compose.ui.Modifier
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel = hiltViewModel(), innerPadding: PaddingValues = PaddingValues()) {
+fun LibraryScreen(
+    viewModel: LibraryViewModel = hiltViewModel(),
+    innerPadding: PaddingValues = PaddingValues(),
+    onSelectionModeChange: (Boolean) -> Unit = {}
+) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background
@@ -18,7 +22,8 @@ fun LibraryScreen(viewModel: LibraryViewModel = hiltViewModel(), innerPadding: P
             viewModel = viewModel,
             showSearch = true,
             scaffoldPadding = padding,
-            innerPadding = innerPadding
+            innerPadding = innerPadding,
+            onSelectionModeChange = onSelectionModeChange
         )
     }
 }

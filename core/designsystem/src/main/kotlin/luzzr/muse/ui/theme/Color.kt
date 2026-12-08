@@ -8,19 +8,19 @@ val OnLightPrimary = Color(0xFFFFF9EF)
 val LightPrimaryContainer = Color(0xFFE7D8C2)
 val OnLightPrimaryContainer = Color(0xFF35281F)
 
-val LightSecondary = Color(0xFF76685B)
+val LightSecondary = Color(0xFF615448)
 val OnLightSecondary = Color(0xFFFFF9EF)
 val LightSecondaryContainer = Color(0xFFEEE4D5)
 val OnLightSecondaryContainer = Color(0xFF35281F)
 
-// 低饱和暖陶土，与米色主色协调
-val LightTertiary = Color(0xFFB66C45)
+// 低饱和暖陶土，与米色主色协调（WCAG AA >= 4.5:1）
+val LightTertiary = Color(0xFF93502D)
 val OnLightTertiary = Color(0xFFFFF9EF)
 val LightTertiaryContainer = Color(0xFFF2D7C4)
 val OnLightTertiaryContainer = Color(0xFF4F2B1D)
 
-// 莫奈红：低饱和 thrush / dusty rose，禁止高饱和正红
-val LightError = Color(0xFF9A6B6B)
+// 莫奈红：低饱和 thrush / dusty rose，禁止高饱和正红（WCAG AA >= 4.5:1）
+val LightError = Color(0xFF8A4C4C)
 val OnLightError = Color(0xFFFFF8F6)
 val LightErrorContainer = Color(0xFFF0E4E2)
 val OnLightErrorContainer = Color(0xFF4A3535)
@@ -31,14 +31,15 @@ val OnLightBackground = Color(0xFF35281F)
 val LightSurface = Color(0xFFFFF9EF)
 val OnLightSurface = Color(0xFF35281F)
 val LightSurfaceVariant = Color(0xFFEEE4D5)
-val OnLightSurfaceVariant = Color(0xFF76685B)
+val OnLightSurfaceVariant = Color(0xFF615448)
 
-val LightOutline = Color(0xFFA99987)
+val LightOutline = Color(0xFF8B7B6A)
 val LightOutlineVariant = Color(0xFFD1C4B4)
 
+val LightSurfaceDim = Color(0xFFE4D8C4)
 val LightSurfaceContainerLowest = Color(0xFFFFFDF9)
-val LightSurfaceContainerLow = Color(0xFFFFF9EF)
-val LightSurfaceContainer = Color(0xFFF7EEDF)
+val LightSurfaceContainerLow = Color(0xFFFFFBF3)
+val LightSurfaceContainer = Color(0xFFFAF3E6)
 val LightSurfaceContainerHigh = Color(0xFFEEE4D5)
 val LightSurfaceContainerHighest = Color(0xFFE7D8C2)
 
@@ -83,8 +84,8 @@ val DarkOutlineVariant = Color(0xFF4E463D)
 val DarkSurfaceContainerLowest = Color(0xFF141210)
 val DarkSurfaceContainerLow = Color(0xFF1E1B18)
 val DarkSurfaceContainer = Color(0xFF26221E)
-val DarkSurfaceContainerHigh = Color(0xFF2D2925)
-val DarkSurfaceContainerHighest = Color(0xFF3A352F)
+val DarkSurfaceContainerHigh = Color(0xFF2F2A25)
+val DarkSurfaceContainerHighest = Color(0xFF3A342E)
 
 val DarkInverseSurface = Color(0xFFF3ECE4)
 val DarkInverseOnSurface = Color(0xFF31302C)

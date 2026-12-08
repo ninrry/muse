@@ -13,6 +13,7 @@ import luzzr.muse.domain.model.ReadAlongChapterData
 import luzzr.muse.domain.model.ReadAlongImportResult
 import luzzr.muse.domain.model.ReadAlongProgress
 import luzzr.muse.domain.model.ReadAlongSentence
+import luzzr.muse.domain.model.ReadAlongSettings
 import luzzr.muse.domain.model.ReadAlongUnit
 import luzzr.muse.domain.repository.MediaUsageRepository
 import luzzr.muse.domain.repository.ReadAlongRepository
@@ -54,6 +55,7 @@ class ReadAlongViewModelTest {
         every { repository.observeSummaries(any(), any()) } returns flowOf(emptyList())
         every { repository.observeAnnotations(any()) } returns flowOf(emptyList())
         every { repository.observeBookmarks(any()) } returns flowOf(emptyList())
+        coEvery { repository.getDefaultSettings() } returns ReadAlongSettings()
         every { playback.state } returns playbackState
         viewModel = ReadAlongViewModel(repository, usageRepository, playback)
         viewModelStore.put("reader", viewModel)
@@ -219,6 +221,100 @@ class ReadAlongViewModelTest {
         viewModel.applyFilter(luzzr.muse.domain.model.ReadAlongShelfFilter.SYNCED)
         assertEquals(luzzr.muse.domain.model.ReadAlongSortOrder.TITLE, viewModel.sort)
         assertEquals(luzzr.muse.domain.model.ReadAlongShelfFilter.SYNCED, viewModel.filter)
+    }
+
+    @Test
+    fun `onCleared does not stop background playback`() = runTest(dispatcher) {
+        viewModelStore.clear()
+        verify(exactly = 0) { playback.stop() }
+    }
+
+    @Test
+    fun `openBook preserves live playback when re-entering active book`() = runTest(dispatcher) {
+        val book = TestData.book(multiple = true)
+        playbackState.value = ReadAlongPlaybackState(
+            bookId = book.id,
+            currentChapterId = "ch002",
+            isPlaying = true,
+            positionMs = 540L,
+            durationMs = 900L
+        )
+        coEvery { repository.getBook(book.id) } returns book
+        coEvery { repository.getProgress(book.id) } returns ReadAlongProgress(bookId = book.id, chapterIndex = 0, chapterId = "ch001")
+        coEvery { repository.loadChapterData(book.id, 1) } returns OperationResult.Success(TestData.chapterData(index = 1))
+
+        viewModel.openBook(book.id)
+        advanceUntilIdle()
+
+        verify(exactly = 0) { playback.stop() }
+        verify(exactly = 0) { playback.load(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+        assertEquals("ch002", viewModel.reader.value.chapterData?.chapter?.id)
+        assertEquals(540L, viewModel.reader.value.playbackPositionMs)
+        assertTrue(viewModel.reader.value.isPlaying)
+    }
+
+    @Test
+    fun `deleteBook stops playback when deleting active book`() = runTest(dispatcher) {
+        playbackState.value = ReadAlongPlaybackState(bookId = "book-1", currentChapterId = "ch001", isPlaying = true)
+        viewModel.deleteBook("book-1")
+        advanceUntilIdle()
+        verify(atLeast = 1) { playback.stop() }
+        coVerify { repository.deleteBook("book-1") }
+    }
+
+    @Test
+    fun `jumpToBookmark seeks both audio position and character range`() = runTest(dispatcher) {
+        val book = TestData.book(multiple = true)
+        coEvery { repository.getBook(book.id) } returns book
+        coEvery { repository.getProgress(book.id) } returns ReadAlongProgress(bookId = book.id)
+        coEvery { repository.loadChapterData(book.id, 0) } returns OperationResult.Success(TestData.chapterData(index = 0))
+        coEvery { repository.loadChapterData(book.id, 1) } returns OperationResult.Success(TestData.chapterData(index = 1))
+
+        viewModel.openBook(book.id)
+        advanceUntilIdle()
+
+        val bookmark = luzzr.muse.domain.model.ReadAlongBookmark(
+            id = "bm1",
+            bookId = book.id,
+            chapterId = "ch002",
+            chapterHref = "OEBPS/ch002.xhtml",
+            label = "第二章",
+            charOffset = 42,
+            audioPositionMs = 500L,
+            createdAt = 1L
+        )
+        viewModel.jumpToBookmark(bookmark)
+        advanceUntilIdle()
+
+        verify { playback.seekTo(500L) }
+        assertEquals("ch002", viewModel.reader.value.chapterData?.chapter?.id)
+        assertEquals(42..42, viewModel.reader.value.requestedTextRange)
+    }
+
+    @Test
+    fun `seekToChapterByHref forwards fragment anchor`() = runTest(dispatcher) {
+        val book = TestData.book()
+        coEvery { repository.getBook(book.id) } returns book
+        coEvery { repository.getProgress(book.id) } returns ReadAlongProgress(bookId = book.id)
+        coEvery { repository.loadChapterData(book.id, 0) } returns OperationResult.Success(TestData.chapterData())
+
+        viewModel.openBook(book.id)
+        advanceUntilIdle()
+
+        viewModel.seekToChapterByHref("OEBPS/ch001.xhtml", fragment = "section-2")
+        assertEquals("section-2", viewModel.reader.value.requestedFragment)
+        viewModel.clearFragmentRequest()
+        assertNull(viewModel.reader.value.requestedFragment)
+    }
+
+    @Test
+    fun `searchBook debounces rapid queries`() = runTest(dispatcher) {
+        coEvery { repository.searchBook("b", "second") } returns emptyList()
+        viewModel.searchBook("b", "first")
+        viewModel.searchBook("b", "second")
+        advanceUntilIdle()
+        coVerify(exactly = 0) { repository.searchBook("b", "first") }
+        coVerify(exactly = 1) { repository.searchBook("b", "second") }
     }
 }
 

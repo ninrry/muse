@@ -12,6 +12,7 @@ data class HomeUiState(
     val isScanning: Boolean = false,
     val scanProgress: Int = 0,
     val currentSong: Song? = null,
+    val isAudioPlaying: Boolean = false,
     val greeting: GreetingPeriod = GreetingPeriod.MORNING,
     val hasPermission: Boolean = true,
     val isLoading: Boolean = false,

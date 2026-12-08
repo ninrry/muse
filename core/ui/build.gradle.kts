@@ -23,7 +23,6 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.coil.compose)
-    implementation(libs.compose.material.icons.extended)
 
     testImplementation(libs.junit)
 }

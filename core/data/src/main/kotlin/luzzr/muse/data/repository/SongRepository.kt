@@ -18,7 +18,10 @@ import luzzr.muse.data.database.AlbumDao
 import luzzr.muse.data.database.AlbumEntity
 import luzzr.muse.data.database.ArtistDao
 import luzzr.muse.data.database.ArtistEntity
+import luzzr.muse.data.database.LyricsDao
+import luzzr.muse.data.database.LyricsOffsetDao
 import luzzr.muse.data.database.MuseDatabase
+import luzzr.muse.data.database.PlaylistDao
 import luzzr.muse.data.database.ReadAlongDao
 import luzzr.muse.data.database.SongDao
 import luzzr.muse.data.database.SongEntity
@@ -50,7 +53,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -65,7 +67,10 @@ class SongRepositoryImpl @Inject constructor(
     private val metadataFileWriter: MetadataFileWriter,
     private val tagEditor: TagEditor,
     private val readAlongDao: ReadAlongDao,
-    private val libraryMediaInvalidation: LibraryMediaInvalidation
+    private val libraryMediaInvalidation: LibraryMediaInvalidation,
+    private val playlistDao: PlaylistDao,
+    private val lyricsDao: LyricsDao,
+    private val lyricsOffsetDao: LyricsOffsetDao
 ) : luzzr.muse.domain.repository.SongRepository {
 
     private val prefs: SharedPreferences = context.getSharedPreferences("muse_song_repo", Context.MODE_PRIVATE)
@@ -96,7 +101,7 @@ class SongRepositoryImpl @Inject constructor(
     }
 
     private suspend fun readAlongOwnership(): ReadAlongMediaOwnershipIndex =
-        ReadAlongMediaOwnershipIndex.fromBooks(readAlongDao.observeBooks().first())
+        ReadAlongMediaOwnershipIndex.fromBooks(readAlongDao.getAllBooksSync())
 
     private fun mergePersistedSongData(scanned: Song, existing: SongEntity?): Song {
         if (existing == null || scanned.filePath != existing.filePath) return scanned
@@ -131,152 +136,167 @@ class SongRepositoryImpl @Inject constructor(
     override suspend fun scanAll(): List<Song> = withContext(Dispatchers.IO) {
         if (_isScanning.value) return@withContext _allSongs.value
         _isScanning.value = true
-        val startTime = System.currentTimeMillis()
-        val songList = mutableListOf<Song>()
-        val selection = "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.IS_MUSIC} IS NULL) AND " +
-            "(${MediaStore.Audio.Media.MIME_TYPE} IS NULL OR ${MediaStore.Audio.Media.MIME_TYPE} NOT LIKE 'video/%')"
-        val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
+        try {
+            val startTime = System.currentTimeMillis()
+            val songList = mutableListOf<Song>()
+            val selection = "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.IS_MUSIC} IS NULL) AND " +
+                "(${MediaStore.Audio.Media.MIME_TYPE} IS NULL OR ${MediaStore.Audio.Media.MIME_TYPE} NOT LIKE 'video/%')"
+            val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
+            var anyQuerySucceeded = false
+            var permissionDenied = false
 
-        for (uri in collectMediaStoreUris()) {
-            try {
-                MuseLog.d("MuseScan", "Trying URI: $uri")
-                context.contentResolver.query(uri, mediaStoreScanner.projection, selection, null, sortOrder)?.use { cursor ->
-                    MuseLog.d("MuseScan", "URI $uri returned ${cursor.count} rows")
-                    if (cursor.count > 0) songList.addAll(mediaStoreScanner.readSongsFromCursor(cursor))
-                }
-            } catch (e: SecurityException) {
-                MuseLog.e("MuseScan", "Permission denied for $uri", e)
-            } catch (e: IllegalStateException) {
-                MuseLog.e("MuseScan", "ContentResolver error for $uri", e)
-            } catch (e: Exception) {
-                MuseLog.e("MuseScan", "Unexpected error querying $uri", e)
-            }
-            if (songList.isNotEmpty()) break
-        }
-
-        val ownership = readAlongOwnership()
-        // Filter stale MediaStore rows and external source copies belonging to a
-        // synchronized-reading package before anything reaches the Song pipeline.
-        val validSongs = songList.filter { song ->
-            if (song.filePath.isNotBlank() && song.filePath.startsWith("/")) {
+            for (uri in collectMediaStoreUris()) {
                 try {
-                    File(song.filePath).exists()
+                    MuseLog.d("MuseScan", "Trying URI: $uri")
+                    context.contentResolver.query(uri, mediaStoreScanner.projection, selection, null, sortOrder)?.use { cursor ->
+                        anyQuerySucceeded = true
+                        MuseLog.d("MuseScan", "URI $uri returned ${cursor.count} rows")
+                        if (cursor.count > 0) songList.addAll(mediaStoreScanner.readSongsFromCursor(cursor))
+                    }
+                } catch (e: SecurityException) {
+                    permissionDenied = true
+                    MuseLog.e("MuseScan", "Permission denied for $uri", e)
+                } catch (e: IllegalStateException) {
+                    MuseLog.e("MuseScan", "ContentResolver error for $uri", e)
                 } catch (e: Exception) {
-                    MuseLog.w("MuseScan", "Unable to validate path ${song.filePath}; retaining item", e)
+                    MuseLog.e("MuseScan", "Unexpected error querying $uri", e)
+                }
+                if (songList.isNotEmpty()) break
+            }
+
+            if (permissionDenied && !anyQuerySucceeded && songList.isEmpty()) {
+                MuseLog.w("MuseScan", "MediaStore scan denied; preserving existing library rows")
+                return@withContext _allSongs.value.ifEmpty { songDao.getAllSongs().map { it.toSong() } }
+            }
+
+            val ownership = readAlongOwnership()
+            // Filter stale MediaStore rows and external source copies belonging to a
+            // synchronized-reading package before anything reaches the Song pipeline.
+            val validSongs = songList.filter { song ->
+                if (song.filePath.isNotBlank() && song.filePath.startsWith("/")) {
+                    try {
+                        File(song.filePath).exists()
+                    } catch (e: Exception) {
+                        MuseLog.w("MuseScan", "Unable to validate path ${song.filePath}; retaining item", e)
+                        true
+                    }
+                } else {
                     true
                 }
-            } else {
-                true
+            }.filterNot(ownership::owns)
+
+            // --- 物理扫描兜底 ---
+            val existingPaths = validSongs.map { File(it.filePath).safeCanonicalPath() }.toSet()
+            val extraSongs = mutableListOf<Song>()
+            val musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+            val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val targetExtensions = AudioFileSupport.supportedAudioExtensions
+            val visitedDirs = HashSet<String>()
+
+            if (musicDir != null) {
+                scanPhysicalDirectory(musicDir, targetExtensions, existingPaths, extraSongs, ownership, visitedDirs, 0)
             }
-        }.filterNot(ownership::owns)
-
-        // --- 物理扫描兜底 ---
-        val existingPaths = validSongs.map { File(it.filePath).safeCanonicalPath() }.toSet()
-        val extraSongs = mutableListOf<Song>()
-        val musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-        val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val targetExtensions = AudioFileSupport.supportedAudioExtensions
-
-        scanPhysicalDirectory(musicDir, targetExtensions, existingPaths, extraSongs, ownership)
-        scanPhysicalDirectory(downloadDir, targetExtensions, existingPaths, extraSongs, ownership)
-
-        if (extraSongs.isNotEmpty()) {
-            MuseLog.w("MuseScan", "Found ${extraSongs.size} extra songs from physical scan!")
-        }
-        // ------------------
-
-        val combinedSongs = (validSongs + extraSongs).distinctBy { File(it.filePath).safeCanonicalPath() }
-        // Continue even when no files were found: this lets the same transaction
-        // purge stale/previously leaked rows from the music database.
-        val dbSongs = songDao.getAllSongs()
-        val dbMap = dbSongs.associateBy { it.id }
-        val coverDir = File(context.filesDir, "covers")
-        if (!coverDir.exists()) {
-            coverDir.mkdirs()
-        }
-        val finalSongs = combinedSongs.map { song ->
-            val dbSong = dbMap[song.id]
-            val isStaleDbItem = dbSong != null && (
-                dbSong.artworkUri == null ||
-                (AudioMetadataSanitizer.isUnknownArtist(dbSong.artist) && (dbSong.title.contains(" - ") || dbSong.title.contains("-") || dbSong.title.contains("_")))
-            )
-            // 未改动且元数据完整的条目跳过物理重读（允许2秒内的秒/毫秒舍入误差）
-            val unchanged = dbSong != null && !isStaleDbItem &&
-                (dbSong.dateModified == song.dateModified || kotlin.math.abs(dbSong.dateModified - song.dateModified) < 2000L) &&
-                File(dbSong.filePath).safeCanonicalPath() == File(song.filePath).safeCanonicalPath()
-            val currentSong = if (unchanged) {
-                song.copy(
-                    title = dbSong.title,
-                    artist = dbSong.artist,
-                    album = dbSong.album,
-                    year = dbSong.year,
-                    genre = dbSong.genre,
-                    trackNumber = dbSong.trackNumber,
-                    albumArtist = dbSong.albumArtist,
-                    artworkUri = dbSong.artworkUri,
-                    dateModified = dbSong.dateModified,
-                    size = dbSong.size
-                )
-            } else {
-                refreshFromPhysicalFile(song, coverDir, dbSong)
+            if (downloadDir != null) {
+                scanPhysicalDirectory(downloadDir, targetExtensions, existingPaths, extraSongs, ownership, visitedDirs, 0)
             }
-            restorePersistentArtwork(mergePersistedSongData(currentSong, dbSong), coverDir)
-        }
 
-        val newKeySet = finalSongs.map { it.id }.toSet()
-        val toInsertOrUpdate = mutableListOf<SongEntity>()
-        val toDelete = mutableListOf<Long>()
-
-        for (dbSong in dbSongs) {
-            if (dbSong.id !in newKeySet) {
-                toDelete.add(dbSong.id)
+            if (extraSongs.isNotEmpty()) {
+                MuseLog.w("MuseScan", "Found ${extraSongs.size} extra songs from physical scan!")
             }
-        }
+            // ------------------
 
-        for (song in finalSongs) {
-            val dbSong = dbMap[song.id]
-            if (dbSong == null) {
-                toInsertOrUpdate.add(song.toEntity())
-            } else {
-                val dbPath = File(dbSong.filePath).safeCanonicalPath()
-                val newPath = File(song.filePath).safeCanonicalPath()
-                if (dbSong.dateModified != song.dateModified || dbPath != newPath) {
-                    toInsertOrUpdate.add(song.toEntity())
+            val combinedSongs = (validSongs + extraSongs).distinctBy { File(it.filePath).safeCanonicalPath() }
+            val dbSongs = songDao.getAllSongs()
+            val dbMap = dbSongs.associateBy { it.id }
+            val coverDir = File(context.filesDir, "covers")
+            if (!coverDir.exists()) {
+                coverDir.mkdirs()
+            }
+            val finalSongs = combinedSongs.map { song ->
+                val dbSong = dbMap[song.id]
+                // [ATT-10] Force physical re-read for legacy rows missing artwork or with unsplit title/artist.
+                val isStaleDbItem = dbSong != null && (
+                    dbSong.artworkUri == null ||
+                        (
+                            AudioMetadataSanitizer.isUnknownArtist(dbSong.artist) &&
+                                (dbSong.title.contains(" - ") || dbSong.title.contains("-") || dbSong.title.contains("_"))
+                            )
+                    )
+                // 未改动且元数据完整的条目跳过物理重读（允许2秒内的秒/毫秒舍入误差）
+                val unchanged = dbSong != null && !isStaleDbItem &&
+                    (dbSong.dateModified == song.dateModified || kotlin.math.abs(dbSong.dateModified - song.dateModified) < 2000L) &&
+                    File(dbSong.filePath).safeCanonicalPath() == File(song.filePath).safeCanonicalPath()
+                val currentSong = if (unchanged) {
+                    song.copy(
+                        title = dbSong.title,
+                        artist = dbSong.artist,
+                        album = dbSong.album,
+                        year = dbSong.year,
+                        genre = dbSong.genre,
+                        trackNumber = dbSong.trackNumber,
+                        albumArtist = dbSong.albumArtist,
+                        artworkUri = dbSong.artworkUri,
+                        dateModified = dbSong.dateModified,
+                        size = dbSong.size
+                    )
+                } else {
+                    refreshFromPhysicalFile(song, coverDir, dbSong)
+                }
+                restorePersistentArtwork(mergePersistedSongData(currentSong, dbSong), coverDir)
+            }
+
+            val newKeySet = finalSongs.map { it.id }.toSet()
+            val toInsertOrUpdate = mutableListOf<SongEntity>()
+            val toDelete = mutableListOf<Long>()
+
+            for (dbSong in dbSongs) {
+                if (dbSong.id !in newKeySet) {
+                    toDelete.add(dbSong.id)
                 }
             }
-        }
 
-        database.withTransaction {
-            val batchSize = 500
-            for (i in toDelete.indices step batchSize) {
-                val batch = toDelete.subList(i, minOf(i + batchSize, toDelete.size))
-                songDao.deleteSongsByIds(batch)
-            }
-            for (i in toInsertOrUpdate.indices step batchSize) {
-                val batch = toInsertOrUpdate.subList(
-                    i,
-                    minOf(i + batchSize, toInsertOrUpdate.size)
-                )
-                songDao.insertAll(batch)
+            for (song in finalSongs) {
+                val dbSong = dbMap[song.id]
+                val entity = song.toEntity()
+                if (dbSong == null || entity != dbSong) {
+                    toInsertOrUpdate.add(entity)
+                }
             }
 
-            albumDao.deleteAll()
-            artistDao.deleteAll()
-            albumDao.insertAll(buildAlbumEntities(finalSongs))
-            artistDao.insertAll(buildArtistEntities(finalSongs))
-        }
+            database.withTransaction {
+                val batchSize = 500
+                for (i in toDelete.indices step batchSize) {
+                    val batch = toDelete.subList(i, minOf(i + batchSize, toDelete.size))
+                    songDao.deleteSongsByIds(batch)
+                    playlistDao.deleteSongsFromAllPlaylists(batch)
+                }
+                for (i in toInsertOrUpdate.indices step batchSize) {
+                    val batch = toInsertOrUpdate.subList(
+                        i,
+                        minOf(i + batchSize, toInsertOrUpdate.size)
+                    )
+                    songDao.insertAll(batch)
+                }
 
-        updateAllSongs(finalSongs)
-        _scanStats.value = ScanStats(
-            finalSongs.size,
-            finalSongs.distinctBy { it.album }.size,
-            finalSongs.distinctBy { it.artist }.size,
-            System.currentTimeMillis() - startTime
-        )
-        _scanProgress.value = 100
-        _isScanning.value = false
-        updateLastRefreshTime()
-        finalSongs
+                albumDao.deleteAll()
+                artistDao.deleteAll()
+                albumDao.insertAll(buildAlbumEntities(finalSongs))
+                artistDao.insertAll(buildArtistEntities(finalSongs))
+            }
+
+            updateAllSongs(finalSongs)
+            _scanStats.value = ScanStats(
+                finalSongs.size,
+                finalSongs.distinctBy { it.album }.size,
+                finalSongs.distinctBy { it.artist }.size,
+                System.currentTimeMillis() - startTime
+            )
+            _scanProgress.value = 100
+            updateLastRefreshTime()
+            finalSongs
+        } finally {
+            _isScanning.value = false
+        }
     }
 
     private fun scanPhysicalDirectory(
@@ -284,14 +304,17 @@ class SongRepositoryImpl @Inject constructor(
         extensions: Set<String>,
         existingPaths: Set<String>,
         resultList: MutableList<Song>,
-        ownership: ReadAlongMediaOwnershipIndex
+        ownership: ReadAlongMediaOwnershipIndex,
+        visitedDirs: MutableSet<String> = HashSet(),
+        depth: Int = 0
     ) {
-        if (!dir.exists() || !dir.isDirectory) return
+        if (depth > MAX_SCAN_DEPTH || !dir.exists() || !dir.isDirectory) return
+        if (!visitedDirs.add(dir.safeCanonicalPath())) return
         val files = dir.listFiles() ?: return
         for (file in files) {
             if (file.isDirectory) {
                 if (!file.name.startsWith(".")) {
-                    scanPhysicalDirectory(file, extensions, existingPaths, resultList, ownership)
+                    scanPhysicalDirectory(file, extensions, existingPaths, resultList, ownership, visitedDirs, depth + 1)
                 }
             } else if (file.isFile) {
                 val ext = file.extension.lowercase()
@@ -362,14 +385,15 @@ class SongRepositoryImpl @Inject constructor(
             val duration = Mp4MetadataAtomWriter.getDurationMs(file)
             if (duration > 0) return duration
         }
+        val retriever = android.media.MediaMetadataRetriever()
         return try {
-            val retriever = android.media.MediaMetadataRetriever()
             retriever.setDataSource(file.absolutePath)
             val durationStr = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
-            retriever.release()
             durationStr?.toLongOrNull() ?: 180000L
         } catch (_: Exception) {
             180000L
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 
@@ -480,8 +504,19 @@ class SongRepositoryImpl @Inject constructor(
     }
 
     private suspend fun removeSongFromLibrary(songId: Long) {
-        songDao.deleteSong(songId)
-        updateAllSongs(_allSongs.value.filter { s -> s.id != songId })
+        val remaining = _allSongs.value.filter { s -> s.id != songId }
+        database.withTransaction {
+            songDao.deleteSong(songId)
+            playlistDao.deleteSongFromAllPlaylists(songId)
+            lyricsDao.deleteLyrics(songId)
+            lyricsOffsetDao.deleteOffset(songId)
+            albumDao.deleteAll()
+            artistDao.deleteAll()
+            albumDao.insertAll(buildAlbumEntities(remaining))
+            artistDao.insertAll(buildArtistEntities(remaining))
+        }
+        File(context.filesDir, "covers/muse_art_$songId.png").takeIf { it.exists() }?.delete()
+        updateAllSongs(remaining)
     }
 
     override suspend fun renameSong(song: Song, newTitle: String): OperationResult<Unit> {
@@ -597,7 +632,9 @@ class SongRepositoryImpl @Inject constructor(
             val file = File(song.filePath)
 
             val rawTitle = meta?.title?.takeIf { it.isNotBlank() }
-                ?: (if (dbSong != null && !dbSong.title.contains(" - ") && !dbSong.title.contains("-") && !dbSong.title.contains("_")) dbSong.title else null)
+                ?: dbSong
+                    ?.takeIf { !it.title.contains(" - ") && !it.title.contains("-") && !it.title.contains("_") }
+                    ?.title
                 ?: song.title
             val rawArtist = meta?.artist?.takeIf { it.isNotBlank() }
                 ?: (if (dbSong != null && !AudioMetadataSanitizer.isUnknownArtist(dbSong.artist)) dbSong.artist else null)
@@ -655,5 +692,6 @@ class SongRepositoryImpl @Inject constructor(
 
     private companion object {
         val MP4_DURATION_EXTENSIONS = AudioFileSupport.mp4AudioContainerExtensions
+        const val MAX_SCAN_DEPTH = 16
     }
 }

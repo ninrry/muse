@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
+import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -38,9 +39,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import luzzr.muse.core.log.MuseLog
 import luzzr.muse.domain.model.MediaClassifier
 import luzzr.muse.domain.model.MediaUsageType
-import luzzr.muse.domain.repository.ArtworkRepository
 import luzzr.muse.domain.repository.MediaUsageRepository
 import luzzr.muse.domain.repository.SongRepository
+import luzzr.muse.media.ActiveAudioChannel
+import luzzr.muse.media.ActiveAudioCoordinator
 import luzzr.muse.media.MonotonicUsageTracker
 import luzzr.muse.media.R
 import luzzr.muse.media.SleepTimerMode
@@ -54,6 +56,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @AndroidEntryPoint
 class MusicService : MediaSessionService() {
@@ -71,6 +74,7 @@ class MusicService : MediaSessionService() {
         const val AUDIOBOOK_PROGRESS_SAVE_INTERVAL_TICKS = 12
         const val AUDIOBOOK_END_THRESHOLD_MS = 10_000L
         const val AUDIOBOOK_SEEK_THRESHOLD_MS = 5_000L
+        private const val ARTWORK_NOTIFICATION_MAX_PX = 256
     }
 
     private var player: ExoPlayer? = null
@@ -78,12 +82,15 @@ class MusicService : MediaSessionService() {
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
     private var progressJob: Job? = null
+    private var artworkLoadJob: Job? = null
+    private var cachedArtworkUri: String? = null
+    private var cachedArtworkBitmap: Bitmap? = null
 
     @Inject lateinit var playerState: PlayerState
 
     @Inject lateinit var songRepository: SongRepository
 
-    @Inject lateinit var artworkRepository: ArtworkRepository
+    @Inject lateinit var activeAudioCoordinator: ActiveAudioCoordinator
 
     @Inject lateinit var mediaUsageRepository: MediaUsageRepository
 
@@ -107,6 +114,7 @@ class MusicService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        // [ATT-05] Custom PCM/Sonic chain + enlarged codec input buffer floor for lossless playback.
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? {
                 return DefaultAudioSink.Builder(context)
@@ -179,7 +187,7 @@ class MusicService : MediaSessionService() {
         exoPlayer.addListener(ServicePlayerListener())
         player = exoPlayer
 
-        // Build the MediaSession before draining pending playback operations.
+        // [ATT-01] Build the MediaSession before draining pending playback operations.
         // Otherwise the player can enter playWhenReady while the service still
         // has no session/notification, which HyperOS treats as an ordinary
         // killable background service.
@@ -205,9 +213,10 @@ class MusicService : MediaSessionService() {
 
         startProgressUpdate()
 
-        // Sleep timer hook: pause when countdown reaches zero
-        playerState.sleepTimer.onTimerElapsed = {
-            player?.pause()
+        activeAudioCoordinator.registerMusicPauseHandler {
+            serviceScope.launch {
+                player?.pause()
+            }
         }
 
         // Restore last session only when the service was started without a
@@ -242,26 +251,22 @@ class MusicService : MediaSessionService() {
         MuseLog.i("MusicService", "restoreLastSession: restoring ${ids.size} songs, index=$savedIndex, pos=$savedPos")
         serviceScope.launch {
             try {
-                // Ensure songs are scanned first
+                // Fast DB read on cold service restart without triggering full storage rescan
                 val allSongs = if (songRepository.songs.value.isEmpty()) {
-                    songRepository.scanAll()
+                    songRepository.loadFromDatabaseFast()
                 } else {
                     songRepository.songs.value
                 }
                 val savedSongs = ids.mapNotNull { id -> allSongs.find { it.id == id } }
                 if (savedSongs.isNotEmpty()) {
-                    playerState.playSongs(savedSongs, savedIndex.coerceIn(0, savedSongs.size - 1))
-                    if (savedPos > 0) {
-                        player?.seekTo(savedPos)
-                    }
-                    // Restore shuffle mode and repeat mode from saved session
-                    val savedShuffle = playerState.getSavedShuffleMode()
-                    player?.shuffleModeEnabled = savedShuffle
-                    val savedRepeat = playerState.getSavedRepeatMode()
-                    playerState.setRepeatMode(savedRepeat)
-                    // Pause at the restored position; user taps to resume
-                    player?.pause()
-                    MuseLog.i("MusicService", "restoreLastSession: restored ${savedSongs.size} songs, paused at $savedPos")
+                    playerState.prepareRestoredSession(
+                        songs = savedSongs,
+                        startIndex = savedIndex.coerceIn(0, savedSongs.size - 1),
+                        positionMs = savedPos,
+                        shuffleEnabled = playerState.getSavedShuffleMode(),
+                        repeatMode = playerState.getSavedRepeatMode()
+                    )
+                    MuseLog.i("MusicService", "restoreLastSession: prepared ${savedSongs.size} songs, paused at $savedPos")
                 } else {
                     MuseLog.i("MusicService", "restoreLastSession: no matching songs found in DB, clearing session")
                     playerState.clearSavedSession()
@@ -342,7 +347,12 @@ class MusicService : MediaSessionService() {
 
     private inner class ServicePlayerListener : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (!isPlaying) flushMusicUsage()
+            if (isPlaying) {
+                activeAudioCoordinator.onChannelPlayRequested(ActiveAudioChannel.MUSIC)
+            } else {
+                flushMusicUsage()
+                activeAudioCoordinator.onChannelPaused(ActiveAudioChannel.MUSIC)
+            }
             playerState.updateIsPlaying(isPlaying)
             updateNotification()
         }
@@ -378,6 +388,8 @@ class MusicService : MediaSessionService() {
 
             if (song == null) {
                 if (mediaItem == null && list.isEmpty()) {
+                    cachedArtworkUri = null
+                    cachedArtworkBitmap = null
                     playerState.updateCurrentSong(null)
                     updateNotification()
                 }
@@ -386,6 +398,7 @@ class MusicService : MediaSessionService() {
 
             playerState.updateCurrentSong(song)
             playerState.saveSession()
+            loadArtworkAsync(song.artworkUri)
             updateNotification()
             if (MediaClassifier.isAudiobook(song)) {
                 playerState.updateSongLastPlayedTime(song.id)
@@ -396,20 +409,6 @@ class MusicService : MediaSessionService() {
                 val savedProgress = playerState.getSavedSongProgress(song.id)
                 if (savedProgress > 0 && kotlin.math.abs(p.currentPosition - savedProgress) > AUDIOBOOK_SEEK_THRESHOLD_MS) {
                     p.seekTo(index, savedProgress)
-                }
-            }
-            serviceScope.launch {
-                try {
-                    artworkRepository.generateDefaultCoverForSong(song)
-                    val refreshed = songRepository.songs.value.find { it.id == song.id }
-                    if (refreshed != null && refreshed.artworkUri != null) {
-                        // Keep the MediaItem metadata and the system media
-                        // notification in sync with the in-memory queue.
-                        playerState.refreshCurrentSong(refreshed)
-                        updateNotification()
-                    }
-                } catch (e: Exception) {
-                    MuseLog.e("MusicService", "cover generation failed", e)
                 }
             }
             if (playerState.sleepTimer.activeMode.value == SleepTimerMode.END_OF_TRACK) {
@@ -466,12 +465,24 @@ class MusicService : MediaSessionService() {
     }
 
     @OptIn(UnstableApi::class)
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        // Override without super so Media3's MediaNotificationManager never posts
+        // a competing notification on ID 1001.
+        if (startInForegroundRequired) {
+            startMediaForeground()
+        } else {
+            updateNotification()
+        }
+    }
+
+    @OptIn(UnstableApi::class)
     private fun startMediaForeground() {
         MuseLog.w(
             "MusicService",
             "startMediaForeground: song=${playerState.currentSong.value?.id} " +
                 "playWhenReady=${player?.playWhenReady} state=${player?.playbackState}"
         )
+        loadArtworkAsync(playerState.currentSong.value?.artworkUri)
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -560,8 +571,52 @@ class MusicService : MediaSessionService() {
     }
 
     private fun currentArtworkBitmap(): Bitmap? {
-        val artwork = player?.currentMediaItem?.mediaMetadata?.artworkData ?: return null
-        return BitmapFactory.decodeByteArray(artwork, 0, artwork.size)
+        val currentUri = playerState.currentSong.value?.artworkUri ?: return null
+        return if (currentUri == cachedArtworkUri) cachedArtworkBitmap else null
+    }
+
+    private fun loadArtworkAsync(artworkUri: String?) {
+        if (artworkUri.isNullOrBlank()) {
+            artworkLoadJob?.cancel()
+            cachedArtworkUri = null
+            cachedArtworkBitmap = null
+            return
+        }
+        if (artworkUri == cachedArtworkUri && cachedArtworkBitmap != null) return
+        artworkLoadJob?.cancel()
+        artworkLoadJob = serviceScope.launch {
+            val bitmap = withContext(Dispatchers.IO) { decodeSampledArtwork(artworkUri) }
+            if (playerState.currentSong.value?.artworkUri == artworkUri) {
+                cachedArtworkUri = artworkUri
+                cachedArtworkBitmap = bitmap
+                updateNotification()
+            }
+        }
+    }
+
+    private fun decodeSampledArtwork(artworkUri: String): Bitmap? {
+        return try {
+            val parsed = artworkUri.toUri()
+            val bytes = when (parsed.scheme?.lowercase()) {
+                "file", null -> parsed.path?.let { path ->
+                    java.io.File(path).takeIf { it.isFile }?.readBytes()
+                }
+                "content" -> contentResolver.openInputStream(parsed)?.use { it.readBytes() }
+                else -> null
+            } ?: return null
+
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            var sampleSize = 1
+            while (maxDim / sampleSize > ARTWORK_NOTIFICATION_MAX_PX) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun updateNotification() {
@@ -598,8 +653,11 @@ class MusicService : MediaSessionService() {
         }
 
         playerState.saveSession()
+        artworkLoadJob?.cancel()
         progressJob?.cancel()
         serviceScope.cancel()
+        activeAudioCoordinator.unregisterMusicPauseHandler()
+        activeAudioCoordinator.onChannelStopped(ActiveAudioChannel.MUSIC)
         playerState.detachPlayer()
         mediaSession?.release()
         player?.release()

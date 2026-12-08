@@ -68,7 +68,12 @@ class HomeViewModel @Inject constructor(
 
         viewModelScope.launch {
             playbackController.state.collect { state ->
-                _uiState.update { it.copy(currentSong = state.currentSong) }
+                _uiState.update {
+                    it.copy(
+                        currentSong = state.currentSong,
+                        isAudioPlaying = state.isPlaying
+                    )
+                }
             }
         }
 

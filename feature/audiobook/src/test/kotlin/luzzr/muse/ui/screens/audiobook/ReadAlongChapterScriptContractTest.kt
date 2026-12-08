@@ -44,7 +44,18 @@ class ReadAlongChapterScriptContractTest {
         assertTrue(script.contains("event.preventDefault()"))
         assertTrue(script.contains("scroller.scrollTo({ left: targetPage * width"))
         assertTrue(script.contains("window.__museSuppressNextTap"))
+        assertTrue(script.contains("ResizeObserver"))
+        assertTrue(script.contains("onPageBoundary"))
+        assertTrue(script.contains("rgba(166,128,90,0.22)"))
         assertFalse(script.contains("MuseReaderDiagnostics"))
+        // Unconditional annotation cleanup happens even when annotation array is empty
+        val cleanupIdx = script.indexOf("document.querySelectorAll('mark[data-muse-anno]').forEach(unwrapMuseNode)")
+        val conditionalIdx = script.indexOf("if (annotationData.length)")
+        assertTrue(cleanupIdx in 1 until conditionalIdx)
+        // Selection listener works in normal reading mode (not locked behind __museJumpMode)
+        val selectionListenerIdx = script.indexOf("document.addEventListener('selectionchange'")
+        val nextStatement = script.substring(selectionListenerIdx, selectionListenerIdx + 120)
+        assertFalse(nextStatement.contains("if (!window.__museJumpMode) return;"))
     }
 
     @Test
@@ -97,6 +108,7 @@ class ReadAlongChapterScriptContractTest {
         assertFalse(script.contains("span[data-muse-unit]"))
         assertTrue(script.contains("const wasAutoFollow = state.autoFollow"))
         assertTrue(script.contains("if (autoFollow && (!wasAutoFollow || previousSentence !== sentenceIndex))"))
+        assertTrue(script.contains("rawOffsets"))
     }
 
     @Test

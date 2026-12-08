@@ -6,9 +6,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import luzzr.muse.domain.model.Song
-import luzzr.muse.domain.repository.ArtworkRepository
 import luzzr.muse.media.PlaybackActionController
 import luzzr.muse.media.PlaybackController
+import luzzr.muse.media.PlaybackRepeatMode
 import luzzr.muse.media.PlaybackState
 import luzzr.muse.media.SleepTimerController
 import luzzr.muse.ui.state.LyricsFileApplyResult
@@ -31,7 +31,6 @@ class PlayerViewModelTest {
 
     private lateinit var viewModel: PlayerViewModel
     private val playbackController: PlaybackController = mockk(relaxed = true)
-    private val artworkRepository: ArtworkRepository = mockk(relaxed = true)
     private val lyricsHolder: PlayerLyricsController = mockk(relaxed = true)
     private val sessionRestoreManager: SessionRestoreController = mockk(relaxed = true)
     private val playbackActionController: PlaybackActionController = mockk(relaxed = true)
@@ -55,7 +54,6 @@ class PlayerViewModelTest {
 
         viewModel = PlayerViewModel(
             playbackController,
-            artworkRepository,
             lyricsHolder,
             sessionRestoreManager,
             playbackActionController
@@ -145,5 +143,31 @@ class PlayerViewModelTest {
             lyricsHolder.applyLyricsFile(song, "content://lyrics/manual")
         }
         assertFalse(viewModel.lyricsSearch.value.visible)
+    }
+
+    @Test
+    fun `cyclePlayMode reads authoritative playback state and transitions deterministically`() = runTest {
+        playbackState.value = PlaybackState(repeatMode = PlaybackRepeatMode.ALL, shuffleEnabled = false)
+        every { playbackController.setRepeatMode(any()) } answers {
+            playbackState.value = playbackState.value.copy(repeatMode = firstArg())
+        }
+        every { playbackController.toggleShuffle() } answers {
+            playbackState.value = playbackState.value.copy(shuffleEnabled = !playbackState.value.shuffleEnabled)
+        }
+
+        // ALL + noShuffle -> ALL + Shuffle
+        viewModel.cyclePlayMode()
+        org.junit.Assert.assertTrue(playbackState.value.shuffleEnabled)
+        org.junit.Assert.assertEquals(PlaybackRepeatMode.ALL, playbackState.value.repeatMode)
+
+        // Shuffle -> ONE + noShuffle
+        viewModel.cyclePlayMode()
+        assertFalse(playbackState.value.shuffleEnabled)
+        org.junit.Assert.assertEquals(PlaybackRepeatMode.ONE, playbackState.value.repeatMode)
+
+        // ONE -> ALL + noShuffle
+        viewModel.cyclePlayMode()
+        assertFalse(playbackState.value.shuffleEnabled)
+        org.junit.Assert.assertEquals(PlaybackRepeatMode.ALL, playbackState.value.repeatMode)
     }
 }

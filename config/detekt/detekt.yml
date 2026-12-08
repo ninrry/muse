@@ -61,7 +61,7 @@ complexity:
     active: false
   LargeClass:
     active: true
-    threshold: 2000
+    threshold: 1000
   TooManyFunctions:
     active: false
   NestedBlockDepth:

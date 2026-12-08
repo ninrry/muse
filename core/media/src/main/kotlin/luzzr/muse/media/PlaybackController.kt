@@ -8,6 +8,13 @@ interface PlaybackController {
     val sleepTimer: SleepTimerController
 
     fun playSongs(songs: List<Song>, startIndex: Int = 0, enableShuffle: Boolean = false)
+    fun prepareRestoredSession(
+        songs: List<Song>,
+        startIndex: Int,
+        positionMs: Long,
+        shuffleEnabled: Boolean = false,
+        repeatMode: PlaybackRepeatMode = PlaybackRepeatMode.ALL
+    )
     fun playShuffled(songs: List<Song>)
     fun togglePlayPause()
     fun seekTo(positionMs: Long)

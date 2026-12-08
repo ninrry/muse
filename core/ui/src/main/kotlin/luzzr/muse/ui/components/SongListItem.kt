@@ -13,9 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -87,7 +84,8 @@ fun SongListItem(
     artworkSize: Dp = 40.dp,
     isSelected: Boolean = false,
     onSelectionChanged: ((Boolean) -> Unit)? = null,
-    selectionMode: Boolean = false
+    selectionMode: Boolean = false,
+    isAudioPlaying: Boolean = true
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
@@ -128,7 +126,8 @@ fun SongListItem(
                 showMenu = showMenu,
                 onShowMenuChange = { showMenu = it },
                 artworkSize = artworkSize,
-                selectionMode = selectionMode
+                selectionMode = selectionMode,
+                isAudioPlaying = isAudioPlaying
             )
         }
     } else {
@@ -159,7 +158,8 @@ fun SongListItem(
                 showMenu = showMenu,
                 onShowMenuChange = { showMenu = it },
                 artworkSize = artworkSize,
-                selectionMode = selectionMode
+                selectionMode = selectionMode,
+                isAudioPlaying = isAudioPlaying
             )
         }
     }
@@ -174,7 +174,8 @@ private fun SongListItemContent(
     showMenu: Boolean,
     onShowMenuChange: (Boolean) -> Unit,
     artworkSize: Dp,
-    selectionMode: Boolean = false
+    selectionMode: Boolean = false,
+    isAudioPlaying: Boolean = true
 ) {
     Row(
         modifier = Modifier
@@ -185,8 +186,12 @@ private fun SongListItemContent(
         if (selectionMode) {
             Icon(
                 imageVector = if (isSelected) MuseIcons.CheckCircle else MuseIcons.RadioButtonUnchecked,
-                contentDescription = if (isSelected) "Selected" else "Not selected",
-                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                contentDescription = stringResource(if (isSelected) R.string.ui_selected else R.string.ui_not_selected),
+                tint = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                },
                 modifier = Modifier.size(24.dp)
             )
             Spacer(Modifier.width(AppSpacing.sm))
@@ -212,23 +217,31 @@ private fun SongListItemContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    song.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (song.album.isNotBlank()) {
-                    Text(
-                        text = " · ${song.album}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            val hasArtist = isDisplayableArtist(song.artist)
+            val hasAlbum = isDisplayableAlbum(song.album)
+            if (hasArtist || hasAlbum) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (hasArtist) {
+                        Text(
+                            song.artist.trim(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                    if (hasAlbum) {
+                        Text(
+                            text = if (hasArtist) " · ${song.album.trim()}" else song.album.trim(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                alpha = if (hasArtist) 0.78f else 1f
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -238,13 +251,13 @@ private fun SongListItemContent(
             NowPlayingBars(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
-                enabled = true
+                enabled = isAudioPlaying
             )
             Spacer(Modifier.width(AppSpacing.xxs))
         }
         Text(
             song.formattedDuration,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
         )
 
@@ -277,4 +290,25 @@ private fun SongListItemContent(
             }
         }
     }
+}
+
+/**
+ * Returns `true` when [artist] carries meaningful metadata rather than a blank or scanner-unknown sentinel.
+ */
+fun isDisplayableArtist(artist: String): Boolean {
+    val trimmed = artist.trim()
+    if (trimmed.isEmpty()) return false
+    return !trimmed.equals("unknown artist", ignoreCase = true) &&
+        !trimmed.equals("<unknown>", ignoreCase = true)
+}
+
+/**
+ * Returns `true` when [album] carries meaningful metadata rather than a blank or scanner-unknown sentinel.
+ */
+fun isDisplayableAlbum(album: String): Boolean {
+    val trimmed = album.trim()
+    if (trimmed.isEmpty()) return false
+    return !trimmed.equals("unknown album", ignoreCase = true) &&
+        !trimmed.equals("<unknown>", ignoreCase = true) &&
+        trimmed != "未知专辑"
 }

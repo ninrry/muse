@@ -1,0 +1,1625 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Muse 视觉与动效拔高原型 v1（曲库 + 播放页 + 歌词引擎）</title>
+<style>
+  /* ============================================================
+     Muse Design Tokens — 严格对齐 core/designsystem Color.kt & Theme.kt
+     零外部依赖、零 backdrop-filter、零 CSS Ripple、零多层弥散阴影
+     ============================================================ */
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    --r-item: 16px;
+    --r-card: 24px;
+    --r-album: 24px;
+    --r-section: 28px;
+    --r-sheet: 32px;
+    --r-pill: 999px;
+
+    --sp-xxs: 4px;
+    --sp-xs: 8px;
+    --sp-sm: 12px;
+    --sp-md: 16px;
+    --sp-lg: 20px;
+    --sp-xlg: 28px;
+
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --ease-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
+    --ease-spring: cubic-bezier(0.22, 1.12, 0.36, 1);
+  }
+
+  html[data-theme="dark"] {
+    --bg: #191714;
+    --on-bg: #F3ECE4;
+    --surface: #201C18;
+    --surface-low: #1E1B18;
+    --surface-container: #26221E;
+    --surface-high: #2F2A25;
+    --surface-highest: #3A342E;
+    --on-surface: #F3ECE4;
+    --on-surface-var: #D1C7BA;
+    --primary: #C6A078;
+    --on-primary: #24180F;
+    --primary-container: #5E4D3A;
+    --on-primary-container: #F0E6D8;
+    --secondary-container: #4E4133;
+    --tertiary: #C9B08E;
+    --error: #C9A5A2;
+    --error-container: #4A3533;
+    --on-error-container: #E8D6D3;
+    --outline-var: #4E463D;
+    --border-subtle: rgba(78, 70, 61, 0.45);
+    --divider: rgba(78, 70, 61, 0.14);
+    --scrim-bottom: rgba(25, 23, 20, 0.96);
+    --scrim-mid: rgba(25, 23, 20, 0.72);
+    --nav-bg: rgba(38, 34, 30, 0.94);
+    --lyric-glow: rgba(198, 160, 120, 0.28);
+    --page-bg: #11100E;
+  }
+
+  html[data-theme="light"] {
+    --bg: #F5EFE1;
+    --on-bg: #35281F;
+    --surface: #FFF9EF;
+    --surface-low: #FFFBF3;
+    --surface-container: #FAF3E6;
+    --surface-high: #EEE4D5;
+    --surface-highest: #E7D8C2;
+    --on-surface: #35281F;
+    --on-surface-var: #615448;
+    --primary: #765738;
+    --on-primary: #FFF9EF;
+    --primary-container: #E7D8C2;
+    --on-primary-container: #35281F;
+    --secondary-container: #EEE4D5;
+    --tertiary: #93502D;
+    --error: #8A4C4C;
+    --error-container: #F0E4E2;
+    --on-error-container: #4A3535;
+    --outline-var: #D1C4B4;
+    --border-subtle: rgba(209, 196, 180, 0.55);
+    --divider: rgba(139, 123, 106, 0.12);
+    --scrim-bottom: rgba(245, 239, 225, 0.96);
+    --scrim-mid: rgba(245, 239, 225, 0.72);
+    --nav-bg: rgba(250, 243, 230, 0.94);
+    --lyric-glow: rgba(118, 87, 56, 0.14);
+    --page-bg: #E9E1D2;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  body {
+    font-family: var(--font-sans);
+    background: var(--page-bg);
+    color: var(--on-bg);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 20px 104px;
+    transition: background 280ms var(--ease-standard), color 280ms var(--ease-standard);
+  }
+
+  .tnum { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* 顶部审批说明条 */
+  .spec-header {
+    width: 100%;
+    max-width: 1260px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .spec-title h1 {
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.3px;
+    color: var(--on-bg);
+  }
+  .spec-title p {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--on-surface-var);
+  }
+  .spec-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .chip-btn {
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-container);
+    color: var(--on-surface);
+    border-radius: var(--r-pill);
+    padding: 8px 14px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: transform 140ms var(--ease-spring), background 180ms, color 180ms, border-color 180ms;
+  }
+  .chip-btn:active { transform: scale(0.96); }
+  .chip-btn.active {
+    background: var(--primary);
+    color: var(--on-primary);
+    border-color: var(--primary);
+  }
+
+  /* 三屏并排展示舞台 */
+  .stage {
+    width: 100%;
+    max-width: 1260px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(340px, 390px));
+    justify-content: center;
+    gap: 28px;
+  }
+  @media (max-width: 1180px) {
+    .stage { grid-template-columns: repeat(auto-fit, minmax(340px, 390px)); }
+  }
+
+  .phone-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  .phone-caption {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px;
+  }
+  .phone-caption span {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--on-bg);
+  }
+  .phone-caption small {
+    font-size: 11px;
+    color: var(--on-surface-var);
+  }
+
+  /* 手机外框 390x820 */
+  .phone {
+    width: 390px;
+    height: 820px;
+    border-radius: 40px;
+    background: var(--bg);
+    border: 1px solid var(--border-subtle);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: background 280ms var(--ease-standard);
+  }
+
+  /* 状态栏 */
+  .status-bar {
+    height: 40px;
+    padding: 12px 24px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--on-surface);
+    z-index: 15;
+    flex-shrink: 0;
+  }
+  .status-icons { display: flex; gap: 6px; align-items: center; opacity: 0.85; font-size: 11px; }
+
+  /* 顶部轻量线性加载条（Loading 态） */
+  .top-loading-bar {
+    position: absolute;
+    top: 40px;
+    left: 20px;
+    right: 20px;
+    height: 2.5px;
+    border-radius: var(--r-pill);
+    background: var(--outline-var);
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 30;
+    transition: opacity 180ms;
+  }
+  .top-loading-bar.visible { opacity: 1; }
+  .top-loading-bar::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 42%;
+    background: var(--primary);
+    border-radius: var(--r-pill);
+    animation: slideLoad 1.2s var(--ease-standard) infinite;
+  }
+  @keyframes slideLoad {
+    0% { transform: translateX(-110%); }
+    100% { transform: translateX(260%); }
+  }
+
+  /* 莫奈红错误横幅（Error 态） */
+  .error-banner {
+    margin: 8px 20px 0;
+    padding: 10px 14px;
+    border-radius: var(--r-item);
+    background: var(--error-container);
+    color: var(--on-error-container);
+    font-size: 12px;
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    z-index: 12;
+  }
+  .error-banner.visible { display: flex; }
+  .error-retry {
+    background: transparent;
+    border: 1px solid var(--error);
+    color: var(--on-error-container);
+    border-radius: var(--r-pill);
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  /* 空态容器 */
+  .empty-state {
+    flex: 1;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 32px;
+    text-align: center;
+    gap: 10px;
+  }
+  .empty-state.visible { display: flex; }
+  .empty-state h3 { font-size: 17px; font-weight: 500; color: var(--on-surface); }
+  .empty-state p { font-size: 13px; color: var(--on-surface-var); line-height: 1.5; max-width: 240px; }
+  .primary-cta {
+    margin-top: 8px;
+    border: none;
+    border-radius: var(--r-pill);
+    background: var(--primary);
+    color: var(--on-primary);
+    padding: 10px 22px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 140ms var(--ease-spring);
+  }
+  .primary-cta:active { transform: scale(0.96); }
+
+  /* 通用图标 */
+  svg.ico { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  svg.ico-sm { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+
+  /* ============================================================
+     屏 1：曲库（Library 降噪重构 + 折叠搜索栏 + 收束工具行）
+     ============================================================ */
+  .lib-header {
+    padding: 6px 20px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    z-index: 10;
+    flex-shrink: 0;
+  }
+  /* 可折叠搜索框：无冗余硬边框，柔和 surfaceContainerLow 明度阶梯 */
+  .search-wrap {
+    overflow: hidden;
+    max-height: 52px;
+    opacity: 1;
+    transition: max-height 260ms var(--ease-emphasized), opacity 200ms var(--ease-standard), margin 260ms;
+  }
+  .search-wrap.collapsed {
+    max-height: 0;
+    opacity: 0;
+    margin-bottom: -10px;
+  }
+  .search-field {
+    height: 44px;
+    border-radius: var(--r-pill);
+    background: var(--surface-container);
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 10px;
+    color: var(--on-surface-var);
+    font-size: 14px;
+  }
+
+  /* 三段平滑滑动胶囊（去外框重压） */
+  .seg-bar {
+    height: 44px;
+    border-radius: var(--r-pill);
+    background: var(--surface-low);
+    padding: 4px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    position: relative;
+  }
+  .seg-indicator {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc((100% - 8px) / 3);
+    border-radius: var(--r-pill);
+    background: var(--primary-container);
+    transition: transform 280ms var(--ease-spring);
+  }
+  .seg-btn {
+    position: relative;
+    z-index: 1;
+    border: none;
+    background: transparent;
+    color: var(--on-surface-var);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: color 180ms;
+  }
+  .seg-btn.active { color: var(--on-primary-container); font-weight: 600; }
+
+  /* 收束工具行：左统计计数 + 右轻量排序（省出一整行空间） */
+  .lib-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 2px 0;
+  }
+  .lib-count {
+    font-size: 12px;
+    color: var(--on-surface-var);
+    opacity: 0.85;
+  }
+  .sort-trigger {
+    border: none;
+    background: var(--surface-container);
+    color: var(--primary);
+    border-radius: var(--r-pill);
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    transition: transform 140ms var(--ease-spring);
+  }
+  .sort-trigger:active { transform: scale(0.95); }
+
+  /* 歌曲列表与侧边索引 */
+  .lib-body {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+  }
+  .song-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 40px 136px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    scrollbar-width: none;
+  }
+  .song-list::-webkit-scrollbar { display: none; }
+
+  .song-row {
+    min-height: 68px;
+    padding: 8px 10px;
+    border-radius: var(--r-item);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+    transition: transform 140ms var(--ease-spring), background 180ms;
+  }
+  .song-row:active { transform: scale(0.98); }
+  .song-row.playing { background: rgba(198, 160, 120, 0.14); }
+  .song-row.selected { background: rgba(94, 77, 58, 0.55); }
+  html[data-theme="light"] .song-row.selected { background: rgba(231, 216, 194, 0.65); }
+
+  .sel-check {
+    width: 0;
+    opacity: 0;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--primary);
+    transition: width 220ms var(--ease-spring), opacity 180ms;
+  }
+  .song-list.selecting .sel-check { width: 22px; opacity: 1; }
+
+  .cover-thumb {
+    width: 50px;
+    height: 50px;
+    border-radius: 14px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 16px;
+    color: #FFF9EF;
+    position: relative;
+    overflow: hidden;
+  }
+  .song-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .song-title {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--on-surface);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .song-row.playing .song-title { color: var(--primary); font-weight: 600; }
+  .song-sub {
+    font-size: 12.5px;
+    color: var(--on-surface-var);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .song-dur {
+    font-size: 11.5px;
+    color: var(--on-surface-var);
+    opacity: 0.78;
+    margin-right: 2px;
+  }
+
+  /* 居中收束的右侧索引条 */
+  .side-index {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-56%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    z-index: 6;
+    transition: opacity 180ms;
+  }
+  .side-index.hidden { opacity: 0; pointer-events: none; }
+  .idx-char {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--on-surface-var);
+    opacity: 0.75;
+    line-height: 15px;
+  }
+  .idx-char.active { color: var(--primary); opacity: 1; font-size: 12px; }
+
+  /* 底部羽化渐变隔离层 */
+  .bottom-scrim {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 112px;
+    background: linear-gradient(to bottom, transparent 0%, var(--scrim-mid) 48%, var(--scrim-bottom) 100%);
+    pointer-events: none;
+    z-index: 12;
+    transition: opacity 200ms;
+  }
+  .bottom-scrim.hidden { opacity: 0; }
+
+  /* 悬浮胶囊底栏 */
+  .floating-nav {
+    position: absolute;
+    left: 28px;
+    right: 28px;
+    bottom: 18px;
+    height: 56px;
+    border-radius: var(--r-pill);
+    background: var(--nav-bg);
+    border: 1px solid var(--border-subtle);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    align-items: center;
+    padding: 0 8px;
+    z-index: 16;
+    transition: transform 260ms var(--ease-emphasized), opacity 200ms;
+  }
+  .floating-nav.hidden { transform: translateY(96px); opacity: 0; pointer-events: none; }
+  .nav-item {
+    height: 40px;
+    border-radius: var(--r-pill);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--on-surface-var);
+    opacity: 0.7;
+  }
+  .nav-item.active {
+    background: rgba(94, 77, 58, 0.55);
+    color: var(--primary);
+    opacity: 1;
+  }
+  html[data-theme="light"] .nav-item.active { background: rgba(231, 216, 194, 0.85); }
+
+  /* 互斥显示的多选操作坞 */
+  .selection-dock {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--surface-high);
+    border-top: 1px solid var(--border-subtle);
+    border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+    padding: 12px 16px 24px;
+    z-index: 18;
+    transform: translateY(110%);
+    transition: transform 280ms var(--ease-emphasized);
+  }
+  .selection-dock.visible { transform: translateY(0); }
+  .dock-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .dock-link {
+    border: none;
+    background: transparent;
+    color: var(--primary);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 8px;
+    cursor: pointer;
+  }
+  .dock-count { font-size: 14px; font-weight: 600; color: var(--on-surface); }
+  .dock-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .dock-tile {
+    height: 44px;
+    border: none;
+    border-radius: var(--r-card);
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  /* ============================================================
+     屏 2 & 屏 3：全屏播放页（黑胶暗房封面取色流体 + 歌词特效引擎）
+     ============================================================ */
+  .ambient-canvas {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .ambient-orb {
+    position: absolute;
+    border-radius: 50%;
+    transition: background 650ms var(--ease-standard), opacity 480ms, transform 650ms;
+  }
+  .orb-a {
+    width: 340px;
+    height: 340px;
+    top: -40px;
+    left: -60px;
+    opacity: 0.34;
+    animation: driftA 16s ease-in-out infinite alternate;
+  }
+  .orb-b {
+    width: 320px;
+    height: 320px;
+    bottom: 120px;
+    right: -70px;
+    opacity: 0.24;
+    animation: driftB 20s ease-in-out infinite alternate;
+  }
+  .paused .ambient-orb { animation-play-state: paused; opacity: 0.14; }
+  html[data-theme="light"] .orb-a { opacity: 0.22; }
+  html[data-theme="light"] .orb-b { opacity: 0.16; }
+
+  @keyframes driftA {
+    0% { transform: translate(0px, 0px) scale(1); }
+    100% { transform: translate(48px, 36px) scale(1.14); }
+  }
+  @keyframes driftB {
+    0% { transform: translate(0px, 0px) scale(1); }
+    100% { transform: translate(-42px, -32px) scale(1.12); }
+  }
+
+  /* 极细胶片颗粒（SVG data URI 防暗部色带） */
+  .film-grain {
+    position: absolute;
+    inset: 0;
+    opacity: 0.032;
+    pointer-events: none;
+    z-index: 1;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 120 120' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .player-topbar {
+    position: relative;
+    z-index: 10;
+    height: 52px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+    border: none;
+    border-radius: var(--r-pill);
+    background: transparent;
+    color: var(--on-surface);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 140ms var(--ease-spring), color 180ms;
+  }
+  .icon-btn:active { transform: scale(0.88); }
+  .icon-btn.accent { color: var(--primary); }
+
+  .topbar-song {
+    flex: 1;
+    min-width: 0;
+    padding: 0 6px;
+    display: flex;
+    flex-direction: column;
+  }
+  .topbar-song strong {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--on-surface);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .topbar-song span {
+    font-size: 12px;
+    color: var(--on-surface-var);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* 封面舞台 */
+  .artwork-stage {
+    position: relative;
+    z-index: 5;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 28px 12px;
+    gap: 24px;
+  }
+  .vinyl-cover {
+    width: 268px;
+    height: 268px;
+    border-radius: var(--r-album);
+    border: 1px solid rgba(255, 249, 239, 0.12);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    transform: scale(1);
+    transition: transform 380ms var(--ease-spring), opacity 300ms;
+  }
+  .paused .vinyl-cover { transform: scale(0.92); opacity: 0.84; }
+  .vinyl-cover.switch-next { animation: coverNext 320ms var(--ease-emphasized); }
+  .vinyl-cover.switch-prev { animation: coverPrev 320ms var(--ease-emphasized); }
+  @keyframes coverNext {
+    0% { opacity: 0.4; transform: translateX(28px) scale(0.95); }
+    100% { opacity: 1; transform: translateX(0) scale(1); }
+  }
+  @keyframes coverPrev {
+    0% { opacity: 0.4; transform: translateX(-28px) scale(0.95); }
+    100% { opacity: 1; transform: translateX(0) scale(1); }
+  }
+
+  .cover-art-ring {
+    width: 148px;
+    height: 148px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 249, 239, 0.22);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 42px;
+    font-weight: 600;
+    color: rgba(255, 249, 239, 0.92);
+    letter-spacing: -1px;
+  }
+  .cover-art-tag {
+    position: absolute;
+    bottom: 14px;
+    right: 14px;
+    padding: 4px 10px;
+    border-radius: var(--r-pill);
+    background: rgba(25, 23, 20, 0.56);
+    color: #F3ECE4;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+  }
+
+  .player-song-info {
+    width: 100%;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .player-song-info h2 {
+    font-size: 21px;
+    font-weight: 600;
+    color: var(--on-bg);
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .player-song-info p {
+    font-size: 14.5px;
+    color: var(--on-surface-var);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .player-song-info small {
+    font-size: 12px;
+    color: var(--on-surface-var);
+    opacity: 0.65;
+  }
+
+  /* 播放控制区（含进度条阻尼膨胀） */
+  .controls-dock {
+    position: relative;
+    z-index: 10;
+    padding: 4px 24px 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .slider-wrap {
+    padding: 12px 0 4px;
+    cursor: pointer;
+    position: relative;
+  }
+  .slider-bubble {
+    position: absolute;
+    top: -18px;
+    left: 50%;
+    transform: translateX(-50%) scale(0.9);
+    opacity: 0;
+    background: var(--primary);
+    color: var(--on-primary);
+    border-radius: var(--r-pill);
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 600;
+    pointer-events: none;
+    transition: opacity 150ms, transform 180ms var(--ease-spring);
+  }
+  .slider-wrap.scrubbing .slider-bubble { opacity: 1; transform: translateX(-50%) scale(1); }
+  .slider-track {
+    height: 4px;
+    border-radius: var(--r-pill);
+    background: rgba(155, 145, 134, 0.32);
+    overflow: hidden;
+    transition: height 180ms var(--ease-spring);
+  }
+  .slider-wrap.scrubbing .slider-track { height: 8px; }
+  .slider-fill {
+    height: 100%;
+    width: 44%;
+    background: var(--primary);
+    border-radius: var(--r-pill);
+    transition: width 120ms linear;
+  }
+  .time-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--on-surface-var);
+    opacity: 0.85;
+  }
+  .transport-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 4px 0;
+  }
+  .play-fab {
+    width: 68px;
+    height: 68px;
+    border: none;
+    border-radius: 50%;
+    background: var(--primary);
+    color: var(--on-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 160ms var(--ease-spring);
+  }
+  .play-fab:active { transform: scale(0.9); }
+
+  /* ============================================================
+     屏 3：歌词特效引擎（柔边扫光 + 景深模糊 + 间奏呼吸点）
+     ============================================================ */
+  .lyrics-tools {
+    position: relative;
+    z-index: 10;
+    padding: 0 20px 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .pill-mini {
+    border: none;
+    background: var(--surface-high);
+    color: var(--on-surface-var);
+    border-radius: var(--r-pill);
+    padding: 6px 12px;
+    font-size: 11.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    transition: background 180ms, color 180ms, transform 140ms var(--ease-spring);
+  }
+  .pill-mini:active { transform: scale(0.95); }
+  .pill-mini.active { background: var(--primary-container); color: var(--on-primary-container); }
+
+  .lyrics-viewport {
+    position: relative;
+    z-index: 5;
+    flex: 1;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 24px;
+    gap: 18px;
+  }
+  .lyrics-fade-top, .lyrics-fade-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 64px;
+    pointer-events: none;
+    z-index: 8;
+  }
+  .lyrics-fade-top { top: 0; background: linear-gradient(to bottom, var(--bg), transparent); }
+  .lyrics-fade-bottom { bottom: 0; background: linear-gradient(to top, var(--bg), transparent); }
+
+  .lyric-line {
+    text-align: center;
+    line-height: 1.48;
+    font-size: 17px;
+    color: var(--on-surface);
+    transition: opacity 320ms var(--ease-standard), transform 320ms var(--ease-spring), filter 280ms var(--ease-standard);
+    cursor: pointer;
+  }
+  .lyric-line.d1 { opacity: 0.62; transform: scale(0.96); filter: blur(1.1px); }
+  .lyric-line.d2 { opacity: 0.40; transform: scale(0.93); filter: blur(2.4px); }
+  .lyric-line.d3 { opacity: 0.24; transform: scale(0.90); filter: blur(3.6px); }
+  .lyrics-viewport.browsing .lyric-line:not(.current) {
+    opacity: 0.86;
+    transform: scale(0.98);
+    filter: blur(0px);
+  }
+
+  /* 当前行：柔边羽化扫光 + 轻微浮起 */
+  .lyric-line.current {
+    font-size: 21px;
+    font-weight: 600;
+    letter-spacing: -0.15px;
+    opacity: 1;
+    transform: scale(1) translateY(-2px);
+    filter: none;
+    text-shadow: 0 0 18px var(--lyric-glow);
+  }
+  .karaoke-sweep {
+    display: inline;
+    background-image: linear-gradient(
+      90deg,
+      var(--primary) 0%,
+      var(--primary) calc(var(--p, 58%) - 6%),
+      rgba(243, 236, 228, 0.36) calc(var(--p, 58%) + 6%),
+      rgba(243, 236, 228, 0.36) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  html[data-theme="light"] .karaoke-sweep {
+    background-image: linear-gradient(
+      90deg,
+      var(--primary) 0%,
+      var(--primary) calc(var(--p, 58%) - 6%),
+      rgba(53, 40, 31, 0.30) calc(var(--p, 58%) + 6%),
+      rgba(53, 40, 31, 0.30) 100%
+    );
+  }
+
+  /* 间奏呼吸三圆点 */
+  .interlude-dots {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    height: 36px;
+  }
+  .interlude-dots.visible { display: flex; }
+  .interlude-dots i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--primary);
+    opacity: 0.25;
+    animation: breatheDot 1.6s ease-in-out infinite;
+  }
+  .interlude-dots i:nth-child(2) { animation-delay: 0.28s; }
+  .interlude-dots i:nth-child(3) { animation-delay: 0.56s; }
+  @keyframes breatheDot {
+    0%, 100% { opacity: 0.24; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.22); }
+  }
+
+  .home-indicator {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 112px;
+    height: 4px;
+    border-radius: var(--r-pill);
+    background: var(--on-surface);
+    opacity: 0.25;
+    z-index: 25;
+    pointer-events: none;
+  }
+
+  /* 右下角 5 态审批切换条（STOP-GATE 必备） */
+  .state-dock {
+    position: fixed;
+    bottom: 18px;
+    right: 20px;
+    background: var(--surface-high);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--r-pill);
+    padding: 6px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    z-index: 100;
+  }
+  .state-dock button {
+    border: none;
+    background: transparent;
+    color: var(--on-surface-var);
+    border-radius: var(--r-pill);
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 180ms, color 180ms;
+  }
+  .state-dock button.active {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+</style>
+</head>
+<body>
+  <header class="spec-header">
+    <div class="spec-title">
+      <h1>Muse 审美与动效拔高原型 · v1（STOP-GATE 送审稿）</h1>
+      <p>曲库头部降噪 + 全屏黑胶暗房封面取色流体 + 柔边扫光/景深模糊/间奏呼吸歌词引擎 · 全 5 态可交互验真</p>
+    </div>
+    <div class="spec-actions">
+      <button class="chip-btn active" id="btnThemeDark" onclick="setTheme('dark')">深夜唱片馆</button>
+      <button class="chip-btn" id="btnThemeLight" onclick="setTheme('light')">米色简约风</button>
+      <button class="chip-btn" id="btnCollapseSearch" onclick="toggleSearchCollapse()">折叠搜索栏</button>
+      <button class="chip-btn" id="btnSelectMode" onclick="toggleSelectionMode()">模拟多选态</button>
+      <button class="chip-btn" id="btnBrowseLyrics" onclick="toggleLyricsBrowse()">歌词滑动瞬清</button>
+      <button class="chip-btn" id="btnInterlude" onclick="toggleInterlude()">间奏呼吸点</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <!-- ==================== 屏 1：曲库降噪重构 ==================== -->
+    <section class="phone-col">
+      <div class="phone-caption">
+        <span>01 · 曲库（头部降噪 + 工具行收束）</span>
+        <small>点击歌曲切换播放 / 排序可轮换</small>
+      </div>
+      <div class="phone" id="phoneLibrary">
+        <div class="status-bar">
+          <span class="tnum">15:10</span>
+          <div class="status-icons"><span>5G</span><span class="tnum">86%</span></div>
+        </div>
+        <div class="top-loading-bar" id="loadLib"></div>
+        <div class="error-banner" id="errLib">
+          <span>曲库扫描中断，请检查存储权限后重试</span>
+          <button class="error-retry" onclick="setUiState('normal')">重试</button>
+        </div>
+
+        <div class="lib-header" id="libHeader">
+          <div class="search-wrap" id="searchWrap">
+            <div class="search-field">
+              <svg class="ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <span>搜索歌曲、专辑、艺术家</span>
+            </div>
+          </div>
+
+          <div class="seg-bar">
+            <div class="seg-indicator" id="segIndicator"></div>
+            <button class="seg-btn active" onclick="setLibTab(0)">歌曲</button>
+            <button class="seg-btn" onclick="setLibTab(1)">专辑</button>
+            <button class="seg-btn" onclick="setLibTab(2)">艺术家</button>
+          </div>
+
+          <div class="lib-toolbar">
+            <span class="lib-count tnum" id="libCount">154 首歌曲</span>
+            <button class="sort-trigger" id="sortBtn" onclick="cycleSort()">
+              <svg class="ico-sm" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h6"/></svg>
+              <span id="sortLabel">排序：A→Z</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="empty-state" id="emptyLib">
+          <svg class="ico" style="width:40px;height:40px;color:var(--primary);opacity:0.75" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <h3>暂无歌曲</h3>
+          <p>扫描本地音乐文件夹，将收藏曲目整理入库</p>
+          <button class="primary-cta" onclick="setUiState('normal')">全盘扫描</button>
+        </div>
+
+        <div class="lib-body" id="libBody">
+          <div class="song-list" id="songList"></div>
+          <div class="side-index" id="sideIndex"></div>
+        </div>
+
+        <div class="bottom-scrim" id="bottomScrim"></div>
+        <nav class="floating-nav" id="floatingNav" aria-label="主导航">
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></div>
+          <div class="nav-item active"><svg class="ico" viewBox="0 0 24 24"><path d="M4 19V5M9 19V5M14 19V9M19 19V7"/></svg></div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 7h6"/></svg></div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24"><path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2"/><circle cx="15" cy="16" r="2"/></svg></div>
+        </nav>
+
+        <div class="selection-dock" id="selectionDock">
+          <div class="dock-top">
+            <button class="dock-link" onclick="toggleSelectionMode()">取消</button>
+            <span class="dock-count tnum">已选 3/6</span>
+            <button class="dock-link">全选</button>
+          </div>
+          <div class="dock-actions">
+            <button class="dock-tile"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/></svg>抓歌词</button>
+            <button class="dock-tile"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7M17 15v6M14 18h6"/></svg>加入歌单</button>
+          </div>
+        </div>
+        <div class="home-indicator"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 屏 2：全屏播放页 · 封面 ==================== -->
+    <section class="phone-col">
+      <div class="phone-caption">
+        <span>02 · 播放页（黑胶暗房 + 封面取色流体）</span>
+        <small>支持切歌 / 播停缩放 / 进度条阻尼展开</small>
+      </div>
+      <div class="phone" id="phonePlayer">
+        <div class="ambient-canvas">
+          <div class="ambient-orb orb-a" id="orbA1"></div>
+          <div class="ambient-orb orb-b" id="orbB1"></div>
+        </div>
+        <div class="film-grain"></div>
+
+        <div class="status-bar">
+          <span class="tnum">15:10</span>
+          <div class="status-icons"><span>5G</span><span class="tnum">86%</span></div>
+        </div>
+        <div class="top-loading-bar" id="loadPlayer"></div>
+        <div class="error-banner" id="errPlayer">
+          <span>音频文件读取失败，请确认文件未被移动</span>
+          <button class="error-retry" onclick="setUiState('normal')">重试</button>
+        </div>
+
+        <div class="player-topbar">
+          <button class="icon-btn" aria-label="返回"><svg class="ico" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <div style="display:flex;gap:2px">
+            <button class="icon-btn" aria-label="歌词"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h12M4 17h8"/></svg></button>
+            <button class="icon-btn" aria-label="播放队列"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h12M4 18h10"/></svg></button>
+          </div>
+        </div>
+
+        <div class="empty-state" id="emptyPlayer">
+          <svg class="ico" style="width:44px;height:44px;color:var(--on-surface-var);opacity:0.55" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <h3>未在播放</h3>
+          <p>从曲库或歌单选择一首歌曲开始聆听</p>
+          <button class="primary-cta" onclick="setUiState('normal')">前往曲库</button>
+        </div>
+
+        <div class="artwork-stage" id="artworkStage">
+          <div class="vinyl-cover" id="vinylCover">
+            <div class="cover-art-ring" id="coverGlyph">W</div>
+            <span class="cover-art-tag tnum" id="coverCodec">FLAC · 24bit</span>
+          </div>
+          <div class="player-song-info">
+            <h2 id="pTitle">Wonderful U (Demo Version)</h2>
+            <p id="pArtist">AGA</p>
+            <small id="pAlbum">MuseTest</small>
+          </div>
+        </div>
+
+        <div class="controls-dock" id="playerControls">
+          <div class="slider-wrap" id="sliderWrap" onmousedown="startScrub(event)" ontouchstart="startScrub(event)">
+            <div class="slider-bubble tnum" id="scrubBubble">1:49</div>
+            <div class="slider-track"><div class="slider-fill" id="sliderFill"></div></div>
+          </div>
+          <div class="time-row tnum">
+            <span id="timeCur">1:49</span>
+            <span id="timeDur">4:08</span>
+          </div>
+          <div class="transport-row">
+            <button class="icon-btn accent" aria-label="循环模式"><svg class="ico" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+            <button class="icon-btn" onclick="switchTrack(-1)" aria-label="上一首"><svg class="ico" viewBox="0 0 24 24"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg></button>
+            <button class="play-fab" id="playFab" onclick="togglePlay()" aria-label="播放暂停">
+              <svg class="ico" style="width:28px;height:28px" id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>
+            </button>
+            <button class="icon-btn" onclick="switchTrack(1)" aria-label="下一首"><svg class="ico" viewBox="0 0 24 24"><path d="M18 5v14M6 6l9 6-9 6z"/></svg></button>
+            <button class="icon-btn" aria-label="定时关闭"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg></button>
+          </div>
+        </div>
+        <div class="home-indicator"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 屏 3：歌词特效引擎 ==================== -->
+    <section class="phone-col">
+      <div class="phone-caption">
+        <span>03 · 歌词引擎（柔边扫光 + 景深模糊）</span>
+        <small>实时逐字扫光 / 滑动瞬清 / 间奏呼吸点</small>
+      </div>
+      <div class="phone" id="phoneLyrics">
+        <div class="ambient-canvas">
+          <div class="ambient-orb orb-a" id="orbA2"></div>
+          <div class="ambient-orb orb-b" id="orbB2"></div>
+        </div>
+        <div class="film-grain"></div>
+
+        <div class="status-bar">
+          <span class="tnum">15:10</span>
+          <div class="status-icons"><span>5G</span><span class="tnum">86%</span></div>
+        </div>
+        <div class="top-loading-bar" id="loadLyrics"></div>
+        <div class="error-banner" id="errLyrics">
+          <span>网络连接失败，暂无法获取在线歌词</span>
+          <button class="error-retry" onclick="setUiState('normal')">重试</button>
+        </div>
+
+        <div class="player-topbar">
+          <button class="icon-btn" aria-label="返回"><svg class="ico" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <div class="topbar-song">
+            <strong id="lTitle">Wonderful U (Demo Version)</strong>
+            <span id="lArtist">AGA</span>
+          </div>
+          <div style="display:flex;gap:2px">
+            <button class="icon-btn accent" aria-label="封面"><svg class="ico" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.5"/><path d="M20 15l-4-4-6 6"/></svg></button>
+            <button class="icon-btn" aria-label="播放队列"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h12M4 18h10"/></svg></button>
+          </div>
+        </div>
+
+        <div class="lyrics-tools" id="lyricsTools">
+          <button class="pill-mini" onclick="toggleLyricsBrowse()"><svg class="ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>抓歌词</button>
+          <button class="pill-mini active" id="calibChip">校正 <span class="tnum">+0ms</span></button>
+        </div>
+
+        <div class="empty-state" id="emptyLyrics">
+          <svg class="ico" style="width:40px;height:40px;color:var(--primary);opacity:0.75" viewBox="0 0 24 24"><path d="M4 7h16M4 12h12M4 17h8"/></svg>
+          <h3>暂无歌词</h3>
+          <p>可从本地 LRC 或在线歌词源快速匹配</p>
+          <button class="primary-cta" onclick="setUiState('normal')">抓歌词</button>
+        </div>
+
+        <div class="lyrics-viewport" id="lyricsViewport">
+          <div class="lyrics-fade-top"></div>
+          <div class="lyric-line d2" id="lyPrev2">Sometimes I still remember the quiet autumn rain</div>
+          <div class="lyric-line d1" id="lyPrev1">Every note lingers softly across the midnight room</div>
+          <div class="lyric-line current" id="lyCur"><span class="karaoke-sweep" id="karaokeSpan">You are the melody that turns the silence into gold</span></div>
+          <div class="interlude-dots" id="interludeDots"><i></i><i></i><i></i></div>
+          <div class="lyric-line d1" id="lyNext1">Holding on to every gentle echo in the dark</div>
+          <div class="lyric-line d2" id="lyNext2">Waiting for the morning light to warm the vinyl floor</div>
+          <div class="lyric-line d3" id="lyNext3">And all the little melodies return to where we are</div>
+          <div class="lyrics-fade-bottom"></div>
+        </div>
+
+        <div class="controls-dock" id="lyricsControls">
+          <div class="slider-wrap">
+            <div class="slider-track"><div class="slider-fill" id="sliderFill2"></div></div>
+          </div>
+          <div class="time-row tnum">
+            <span id="timeCur2">1:49</span>
+            <span id="timeDur2">4:08</span>
+          </div>
+          <div class="transport-row">
+            <button class="icon-btn accent"><svg class="ico" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+            <button class="icon-btn" onclick="switchTrack(-1)"><svg class="ico" viewBox="0 0 24 24"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg></button>
+            <button class="play-fab" onclick="togglePlay()">
+              <svg class="ico" style="width:28px;height:28px" id="playIcon2" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>
+            </button>
+            <button class="icon-btn" onclick="switchTrack(1)"><svg class="ico" viewBox="0 0 24 24"><path d="M18 5v14M6 6l9 6-9 6z"/></svg></button>
+            <button class="icon-btn"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg></button>
+          </div>
+        </div>
+        <div class="home-indicator"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- STOP-GATE 5 态切换条 -->
+  <div class="state-dock" role="group" aria-label="界面状态切换">
+    <button class="active" data-state="normal" onclick="setUiState('normal')">Normal</button>
+    <button data-state="empty" onclick="setUiState('empty')">Empty</button>
+    <button data-state="loading" onclick="setUiState('loading')">Loading</button>
+    <button data-state="error" onclick="setUiState('error')">Error</button>
+    <button data-state="long" onclick="setUiState('long')">Long-Text</button>
+  </div>
+
+<script>
+  const TRACKS = [
+    {
+      title: "Wonderful U (Demo Version)",
+      artist: "AGA",
+      album: "MuseTest",
+      dur: "4:08",
+      glyph: "W",
+      codec: "FLAC · 24bit",
+      bg: "linear-gradient(145deg, #6B4F3B, #2D221B)",
+      orbA: "radial-gradient(circle, #C69B6D 0%, transparent 72%)",
+      orbB: "radial-gradient(circle, #8B5E3C 0%, transparent 72%)",
+      lyrics: [
+        "Sometimes I still remember the quiet autumn rain",
+        "Every note lingers softly across the midnight room",
+        "You are the melody that turns the silence into gold",
+        "Holding on to every gentle echo in the dark",
+        "Waiting for the morning light to warm the vinyl floor",
+        "And all the little melodies return to where we are"
+      ]
+    },
+    {
+      title: "下完这场雨 (0.8x降速版)",
+      artist: "后弦",
+      album: "MuseTest",
+      dur: "5:20",
+      glyph: "雨",
+      codec: "FLAC · 16bit",
+      bg: "linear-gradient(145deg, #3D5258, #1D2629)",
+      orbA: "radial-gradient(circle, #6E8F96 0%, transparent 72%)",
+      orbB: "radial-gradient(circle, #9E8A72 0%, transparent 72%)",
+      lyrics: [
+        "纸伞外细雨连绵落在青石巷口",
+        "留声机缓缓转动旧时光的温柔",
+        "等下完这场雨就把心事轻轻收起",
+        "窗前雾气散去后微光映出你轮廓",
+        "慢半拍的旋律刚好够我们重逢",
+        "在深夜唱片馆里听完最后一首歌"
+      ]
+    },
+    {
+      title: "不说 (原来是不说)",
+      artist: "周公",
+      album: "MuseTest",
+      dur: "3:38",
+      glyph: "说",
+      codec: "FLAC · 24bit",
+      bg: "linear-gradient(145deg, #5E4347, #261C1E)",
+      orbA: "radial-gradient(circle, #B38386 0%, transparent 72%)",
+      orbB: "radial-gradient(circle, #A88764 0%, transparent 72%)",
+      lyrics: [
+        "有些话藏在唇边还没来得及出口",
+        "晚风吹过街角只剩路灯安静守候",
+        "原来是不说才让回忆停在最好的时候",
+        "把没寄出的信叠进泛黄的唱片封套",
+        "等某天再次播起前奏依然会心动",
+        "时间替我们保留了最克制的温柔"
+      ]
+    },
+    {
+      title: "スパークル (movie ver.)",
+      artist: "RADWIMPS",
+      album: "君の名は。",
+      dur: "8:54",
+      glyph: "S",
+      codec: "FLAC · 24bit",
+      bg: "linear-gradient(145deg, #3A4B63, #1B232E)",
+      orbA: "radial-gradient(circle, #7994B5 0%, transparent 72%)",
+      orbB: "radial-gradient(circle, #B5926B 0%, transparent 72%)",
+      lyrics: [
+        "まだこの世界は 僕を飼いならしてたいみたいだ",
+        "望み通りいいだろう 美しくもがくよ",
+        "運命だとか未来とかって言葉がどれだけ手を伸ばそうと",
+        "届かない場所で僕ら恋をする",
+        "時計の針も二人を横目に見ながら進む",
+        "そんな世界を二人で一生いや何章でも生き抜いていこう"
+      ]
+    },
+    {
+      title: "TIRED OF PROBLEMS",
+      artist: "",
+      album: "TIRED OF PROBLEMS",
+      dur: "1:49",
+      glyph: "T",
+      codec: "MP3 · 320k",
+      bg: "linear-gradient(145deg, #4B5368, #20242E)",
+      orbA: "radial-gradient(circle, #828CA8 0%, transparent 72%)",
+      orbB: "radial-gradient(circle, #9A846B 0%, transparent 72%)",
+      lyrics: [
+        "City lights blur past the midnight train",
+        "Quiet bassline carrying away the static",
+        "No more noise inside the studio glass",
+        "Just warm tape hiss and a steady beat"
+      ]
+    },
+    {
+      title: "说了再见",
+      artist: "周杰伦",
+      album: "跨时代",
+      dur: "4:42",
+      glyph: "再",
+      codec: "FLAC · 16bit",
+      bg: "linear-gradient(145deg, #544A3D, #221E19)",
+      orbA: "radial-gradient(circle, #B89D7A 0%, transparent 72%)",
+      orbB: "radial-gradient(circle, #7A6957 0%, transparent 72%)",
+      lyrics: [
+        "天凉了雨下了你走了",
+        "清楚了 我爱的 遗失了",
+        "说了再见 才发现再也见不到",
+        "能不能 就这样 忍着痛 泪不掉",
+        "说好陪我到老 永恒往哪里找",
+        "再次拥抱 一分一秒 都好"
+      ]
+    }
+  ];
+
+  const SORTS = [
+    { label: "排序：A→Z", index: ["#", "A", "B", "D", "R", "S", "T", "W", "Z"] },
+    { label: "排序：时长↑", index: ["<3", "3-5", "5-10", "10+"] },
+    { label: "排序：最近", index: ["今", "周", "月", "年", "旧"] }
+  ];
+
+  let curTrack = 0;
+  let curSort = 0;
+  let isPlaying = true;
+  let isSelecting = false;
+  let isLongText = false;
+  let sweepProgress = 24;
+
+  function renderSongs() {
+    const list = document.getElementById("songList");
+    list.className = "song-list" + (isSelecting ? " selecting" : "");
+    list.innerHTML = TRACKS.map((t, i) => {
+      const title = isLongText && i === 0
+        ? "Wonderful U (Demo Version — 2026 Late Night Vinyl Acoustic Remastered Collector's Edition)"
+        : t.title;
+      const artist = t.artist.trim();
+      const album = t.album.trim();
+      const sub = isLongText && i === 0
+        ? "AGA 江海迦 · MuseTest Late Night Studio Master Archive Collection"
+        : (artist && album ? `${artist} · ${album}` : (artist || album));
+      const selected = isSelecting && i < 3;
+      const playing = !isSelecting && i === curTrack;
+      return `
+        <div class="song-row ${playing ? 'playing' : ''} ${selected ? 'selected' : ''}" onclick="selectSong(${i})">
+          <div class="sel-check">
+            <svg class="ico-sm" style="width:20px;height:20px" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9"/>${selected ? '<path d="M8.5 12.2l2.3 2.3 4.8-5"/>' : ''}
+            </svg>
+          </div>
+          <div class="cover-thumb" style="background:${t.bg}">${t.glyph}</div>
+          <div class="song-meta">
+            <div class="song-title">${title}</div>
+            <div class="song-sub">${sub}</div>
+          </div>
+          <span class="song-dur tnum">${t.dur}</span>
+        </div>
+      `;
+    }).join("");
+
+    const idxEl = document.getElementById("sideIndex");
+    idxEl.className = "side-index" + (isSelecting ? " hidden" : "");
+    idxEl.innerHTML = SORTS[curSort].index.map((c, idx) =>
+      `<span class="idx-char ${idx === 1 ? 'active' : ''}">${c}</span>`
+    ).join("");
+  }
+
+  function renderPlayer(dir = 0) {
+    const t = TRACKS[curTrack];
+    const cover = document.getElementById("vinylCover");
+    cover.style.background = t.bg;
+    cover.classList.remove("switch-next", "switch-prev");
+    if (dir !== 0) {
+      void cover.offsetWidth;
+      cover.classList.add(dir > 0 ? "switch-next" : "switch-prev");
+    }
+    document.getElementById("coverGlyph").textContent = t.glyph;
+    document.getElementById("coverCodec").textContent = t.codec;
+    document.getElementById("pTitle").textContent = isLongText
+      ? "Wonderful U (Demo Version — 2026 Late Night Vinyl Acoustic Remastered Collector's Edition)"
+      : t.title;
+    document.getElementById("pArtist").textContent = t.artist || "未知艺术家";
+    document.getElementById("pAlbum").textContent = t.album;
+    document.getElementById("lTitle").textContent = document.getElementById("pTitle").textContent;
+    document.getElementById("lArtist").textContent = t.artist || t.album;
+    document.getElementById("timeDur").textContent = t.dur;
+    document.getElementById("timeDur2").textContent = t.dur;
+
+    ["orbA1", "orbA2"].forEach(id => document.getElementById(id).style.background = t.orbA);
+    ["orbB1", "orbB2"].forEach(id => document.getElementById(id).style.background = t.orbB);
+
+    const ly = t.lyrics;
+    document.getElementById("lyPrev2").textContent = ly[0] || "";
+    document.getElementById("lyPrev1").textContent = ly[1] || "";
+    document.getElementById("karaokeSpan").textContent = isLongText
+      ? "You are the timeless melody that gently turns the quiet midnight silence into warm analog gold across four lines without harsh truncation"
+      : (ly[2] || "");
+    document.getElementById("lyNext1").textContent = ly[3] || "";
+    document.getElementById("lyNext2").textContent = ly[4] || "";
+    document.getElementById("lyNext3").textContent = ly[5] || "";
+  }
+
+  function selectSong(i) {
+    curTrack = i;
+    renderSongs();
+    renderPlayer(1);
+  }
+
+  function switchTrack(dir) {
+    curTrack = (curTrack + dir + TRACKS.length) % TRACKS.length;
+    sweepProgress = 12;
+    renderSongs();
+    renderPlayer(dir);
+  }
+
+  function togglePlay() {
+    isPlaying = !isPlaying;
+    document.getElementById("phonePlayer").classList.toggle("paused", !isPlaying);
+    document.getElementById("phoneLyrics").classList.toggle("paused", !isPlaying);
+    const path = isPlaying ? '<path d="M8 5v14M16 5v14"/>' : '<path d="M8 5l11 7-11 7z"/>';
+    document.getElementById("playIcon").innerHTML = path;
+    document.getElementById("playIcon2").innerHTML = path;
+  }
+
+  function setTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    document.getElementById("btnThemeDark").classList.toggle("active", theme === "dark");
+    document.getElementById("btnThemeLight").classList.toggle("active", theme === "light");
+  }
+
+  function setLibTab(idx) {
+    document.getElementById("segIndicator").style.transform = `translateX(${idx * 100}%)`;
+    document.querySelectorAll(".seg-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
+  }
+
+  function cycleSort() {
+    curSort = (curSort + 1) % SORTS.length;
+    document.getElementById("sortLabel").textContent = SORTS[curSort].label;
+    renderSongs();
+  }
+
+  function toggleSearchCollapse() {
+    const el = document.getElementById("searchWrap");
+    const active = el.classList.toggle("collapsed");
+    document.getElementById("btnCollapseSearch").classList.toggle("active", active);
+  }
+
+  function toggleSelectionMode() {
+    isSelecting = !isSelecting;
+    document.getElementById("btnSelectMode").classList.toggle("active", isSelecting);
+    document.getElementById("floatingNav").classList.toggle("hidden", isSelecting);
+    document.getElementById("bottomScrim").classList.toggle("hidden", isSelecting);
+    document.getElementById("selectionDock").classList.toggle("visible", isSelecting);
+    renderSongs();
+  }
+
+  function toggleLyricsBrowse() {
+    const vp = document.getElementById("lyricsViewport");
+    const active = vp.classList.toggle("browsing");
+    document.getElementById("btnBrowseLyrics").classList.toggle("active", active);
+  }
+
+  function toggleInterlude() {
+    const dots = document.getElementById("interludeDots");
+    const cur = document.getElementById("lyCur");
+    const active = dots.classList.toggle("visible");
+    cur.style.display = active ? "none" : "block";
+    document.getElementById("btnInterlude").classList.toggle("active", active);
+  }
+
+  function startScrub() {
+    const wrap = document.getElementById("sliderWrap");
+    wrap.classList.add("scrubbing");
+    const pct = 28 + Math.floor(Math.random() * 48);
+    document.getElementById("sliderFill").style.width = pct + "%";
+    document.getElementById("sliderFill2").style.width = pct + "%";
+    const sec = Math.floor((pct / 100) * 248);
+    const str = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    document.getElementById("scrubBubble").textContent = str;
+    document.getElementById("timeCur").textContent = str;
+    document.getElementById("timeCur2").textContent = str;
+    setTimeout(() => wrap.classList.remove("scrubbing"), 900);
+  }
+
+  function setUiState(state) {
+    document.querySelectorAll(".state-dock button").forEach(b =>
+      b.classList.toggle("active", b.dataset.state === state)
+    );
+    isLongText = state === "long";
+    const isEmpty = state === "empty";
+    const isLoad = state === "loading";
+    const isErr = state === "error";
+
+    ["loadLib", "loadPlayer", "loadLyrics"].forEach(id =>
+      document.getElementById(id).classList.toggle("visible", isLoad)
+    );
+    ["errLib", "errPlayer", "errLyrics"].forEach(id =>
+      document.getElementById(id).classList.toggle("visible", isErr)
+    );
+
+    document.getElementById("emptyLib").classList.toggle("visible", isEmpty);
+    document.getElementById("libBody").style.display = isEmpty ? "none" : "flex";
+    document.getElementById("emptyPlayer").classList.toggle("visible", isEmpty);
+    document.getElementById("artworkStage").style.display = isEmpty ? "none" : "flex";
+    document.getElementById("playerControls").style.opacity = isEmpty ? "0.35" : "1";
+    document.getElementById("emptyLyrics").classList.toggle("visible", isEmpty);
+    document.getElementById("lyricsViewport").style.display = isEmpty ? "none" : "flex";
+    document.getElementById("lyricsTools").style.opacity = isEmpty ? "0.35" : "1";
+
+    renderSongs();
+    renderPlayer(0);
+  }
+
+  // 实时柔边逐字扫光演示
+  setInterval(() => {
+    if (!isPlaying) return;
+    sweepProgress = (sweepProgress + 0.85) % 108;
+    document.getElementById("karaokeSpan").style.setProperty("--p", sweepProgress.toFixed(1) + "%");
+  }, 40);
+
+  renderSongs();
+  renderPlayer(0);
+</script>
+</body>
+</html>

@@ -12,33 +12,38 @@ import luzzr.muse.core.result.OperationResult
 import luzzr.muse.data.database.PlaylistDao
 import luzzr.muse.data.database.PlaylistEntity
 import luzzr.muse.data.database.PlaylistItemEntity
-import luzzr.muse.data.database.SongDao
 import luzzr.muse.data.mapper.toSong
 import luzzr.muse.domain.model.Playlist
 import luzzr.muse.domain.model.Song
 import luzzr.muse.domain.repository.PlaylistRepository
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import javax.inject.Inject
 import javax.inject.Named
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Implementation of PlaylistRepository using dedicated playlists table.
- * Single long-lived Room collector keeps [getAllPlaylists] in sync; mutations
- * must NOT re-collect the Flow (it never completes).
+ * Observes [PlaylistDao.observePlaylistsWithCounts] so playlist item counts remain
+ * reactive across all item mutations, and uses SQL JOINs to avoid N+1 queries.
  */
 @Singleton
 class PlaylistRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val playlistDao: PlaylistDao,
-    private val songDao: SongDao,
     @Named("application_scope") private val scope: CoroutineScope
 ) : PlaylistRepository {
 
@@ -46,11 +51,8 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     init {
         scope.launch {
-            playlistDao.getAllPlaylists().collect { entities ->
-                _playlists.value = entities.map { entity ->
-                    val itemCount = playlistDao.getItemCount(entity.id)
-                    entity.toPlaylist(itemCount)
-                }
+            playlistDao.observePlaylistsWithCounts().collect { rows ->
+                _playlists.value = rows.map { row -> row.playlist.toPlaylist(row.songCount) }
             }
         }
     }
@@ -73,9 +75,18 @@ class PlaylistRepositoryImpl @Inject constructor(
             updatedAt = now
         )
         val id = playlistDao.insertPlaylist(tempEntity)
-        val persistedUri = savePlaylistCover(id, artworkUri)
-        if (persistedUri != null) {
-            playlistDao.updatePlaylist(tempEntity.copy(id = id, artworkUri = persistedUri))
+        if (artworkUri != null) {
+            when (val coverResult = savePlaylistCover(id, artworkUri)) {
+                is OperationResult.Success -> {
+                    val persistedUri = coverResult.value
+                    if (persistedUri != null) {
+                        playlistDao.updatePlaylist(tempEntity.copy(id = id, artworkUri = persistedUri))
+                    }
+                }
+                is OperationResult.Failure -> {
+                    MuseLog.w("PlaylistRepository", "createPlaylist cover save failed: ${coverResult.message}")
+                }
+            }
         }
         return id
     }
@@ -84,10 +95,13 @@ class PlaylistRepositoryImpl @Inject constructor(
         return try {
             val existing = playlistDao.getPlaylistById(playlist.id)
             val persistedUri = if (playlist.artworkUri != existing?.artworkUri) {
-                savePlaylistCover(playlist.id, playlist.artworkUri).also { newUri ->
-                    if (newUri != existing?.artworkUri) {
-                        existing?.artworkUri?.let(::deleteOwnedArtwork)
+                when (val coverResult = savePlaylistCover(playlist.id, playlist.artworkUri)) {
+                    is OperationResult.Success -> coverResult.value.also { newUri ->
+                        if (newUri != existing?.artworkUri) {
+                            existing?.artworkUri?.let(::deleteOwnedArtwork)
+                        }
                     }
+                    is OperationResult.Failure -> return coverResult
                 }
             } else {
                 existing?.artworkUri
@@ -112,8 +126,7 @@ class PlaylistRepositoryImpl @Inject constructor(
         return try {
             val existing = playlistDao.getPlaylistById(playlistId)
             existing?.artworkUri?.let(::deleteOwnedArtwork)
-            playlistDao.deletePlaylistItems(playlistId)
-            playlistDao.deletePlaylist(playlistId)
+            playlistDao.deletePlaylistCascade(playlistId)
             OperationResult.Success(Unit)
         } catch (e: Exception) {
             MuseLog.e("PlaylistRepository", "Failed to delete playlist", e)
@@ -122,17 +135,13 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override fun getPlaylistSongs(playlistId: Long): Flow<List<Song>> {
-        return playlistDao.getItemsForPlaylist(playlistId).map { items ->
-            items.mapNotNull { item ->
-                songDao.getSongById(item.songId)?.toSong()
-            }
+        return playlistDao.observeSongsForPlaylist(playlistId).map { entities ->
+            entities.map { it.toSong() }
         }
     }
 
     override suspend fun getPlaylistSongsSync(playlistId: Long): List<Song> {
-        return playlistDao.getItemsForPlaylistSync(playlistId).mapNotNull { item ->
-            songDao.getSongById(item.songId)?.toSong()
-        }
+        return playlistDao.observeSongsForPlaylist(playlistId).first().map { it.toSong() }
     }
 
     override suspend fun addSongToPlaylist(playlistId: Long, songId: Long) {
@@ -164,22 +173,18 @@ class PlaylistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun reorderPlaylist(playlistId: Long, songIds: List<Long>) {
-        songIds.forEachIndexed { index, songId ->
-            playlistDao.updateItemSortOrder(playlistId, songId, index)
-        }
+        playlistDao.reorderPlaylistItems(playlistId, songIds)
     }
 
     override suspend fun isSongInPlaylist(playlistId: Long, songId: Long): Boolean {
-        val item = playlistDao.getPlaylistItem(playlistId, songId)
-        return item != null
+        return playlistDao.getPlaylistItem(playlistId, songId) != null
     }
 
     override suspend fun getPlaylistsForSong(songId: Long): List<Playlist> {
-        val allPlaylists = playlistDao.getAllPlaylists().first()
-        return allPlaylists.filter { playlist ->
-            val items = playlistDao.getItemsForPlaylistSync(playlist.id)
-            items.any { it.songId == songId }
-        }.map { it.toPlaylist(0) }
+        val allPlaylists = playlistDao.observePlaylistsWithCounts().first()
+        return allPlaylists.filter { row ->
+            playlistDao.getPlaylistItem(row.playlist.id, songId) != null
+        }.map { row -> row.playlist.toPlaylist(row.songCount) }
     }
 
     private fun PlaylistEntity.toPlaylist(songCount: Int): Playlist {
@@ -194,28 +199,79 @@ class PlaylistRepositoryImpl @Inject constructor(
         )
     }
 
-    private fun savePlaylistCover(playlistId: Long, sourceUriString: String?): String? {
-        if (sourceUriString == null) return null
-        val sourceUri = sourceUriString.toUri()
-        val coverDirectory = File(context.filesDir, PLAYLIST_COVER_DIRECTORY).apply { mkdirs() }
-        if (sourceUri.scheme == "file" && sourceUri.path?.startsWith(coverDirectory.absolutePath) == true) {
-            return sourceUriString
+    private suspend fun savePlaylistCover(playlistId: Long, sourceUriString: String?): OperationResult<String?> =
+        withContext(Dispatchers.IO) {
+            if (sourceUriString == null) return@withContext OperationResult.Success(null)
+            val sourceUri = sourceUriString.toUri()
+            val coverDirectory = File(context.filesDir, PLAYLIST_COVER_DIRECTORY).apply { mkdirs() }
+            if (sourceUri.scheme == "file" && sourceUri.path?.startsWith(coverDirectory.absolutePath) == true) {
+                return@withContext OperationResult.Success(sourceUriString)
+            }
+
+            var decoded: Bitmap? = null
+            var cropped: Bitmap? = null
+            val targetFile = File(coverDirectory, "playlist_${playlistId}_${System.currentTimeMillis()}.jpg")
+            val tempFile = File(coverDirectory, ".${targetFile.name}.tmp")
+            try {
+                val source = ImageDecoder.createSource(context.contentResolver, sourceUri)
+                decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val width = info.size.width
+                    val height = info.size.height
+                    val maxSide = maxOf(width, height)
+                    if (width > 0 && height > 0 && maxSide > MAX_PLAYLIST_COVER_DIMENSION) {
+                        val scale = MAX_PLAYLIST_COVER_DIMENSION.toFloat() / maxSide.toFloat()
+                        decoder.setTargetSize(
+                            (width * scale).toInt().coerceAtLeast(1),
+                            (height * scale).toInt().coerceAtLeast(1)
+                        )
+                    }
+                }
+
+                cropped = cropToSquare(decoded)
+                FileOutputStream(tempFile).use { out ->
+                    if (!cropped.compress(Bitmap.CompressFormat.JPEG, COVER_JPEG_QUALITY, out)) {
+                        throw IOException("Failed to compress playlist cover")
+                    }
+                    out.flush()
+                    out.fd.sync()
+                }
+                moveCoverIntoPlace(tempFile, targetFile)
+                OperationResult.Success(Uri.fromFile(targetFile).toString())
+            } catch (e: SecurityException) {
+                MuseLog.e("PlaylistRepository", "Permission denied saving playlist cover", e)
+                tempFile.delete()
+                OperationResult.Failure(OperationError.PERMISSION_DENIED, e.message)
+            } catch (e: IOException) {
+                MuseLog.e("PlaylistRepository", "Failed to save playlist cover", e)
+                tempFile.delete()
+                OperationResult.Failure(OperationError.IO, e.message)
+            } catch (e: Exception) {
+                MuseLog.e("PlaylistRepository", "Failed to save playlist cover", e)
+                tempFile.delete()
+                OperationResult.Failure(OperationError.UNKNOWN, e.message)
+            } finally {
+                if (cropped != null && cropped !== decoded) {
+                    cropped.recycle()
+                }
+                decoded?.recycle()
+            }
         }
 
-        return try {
-            val bitmap = ImageDecoder.decodeBitmap(
-                ImageDecoder.createSource(context.contentResolver, sourceUri)
+    private fun moveCoverIntoPlace(staged: File, destination: File) {
+        try {
+            Files.move(
+                staged.toPath(),
+                destination.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE
             )
-
-            val cropped = cropToSquare(bitmap)
-            val file = File(coverDirectory, "playlist_${playlistId}_${System.currentTimeMillis()}.png")
-            file.outputStream().use { out ->
-                cropped.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            Uri.fromFile(file).toString()
-        } catch (e: Exception) {
-            MuseLog.e("PlaylistRepository", "Failed to save playlist cover", e)
-            sourceUriString
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(
+                staged.toPath(),
+                destination.toPath(),
+                StandardCopyOption.REPLACE_EXISTING
+            )
         }
     }
 
@@ -223,12 +279,8 @@ class PlaylistRepositoryImpl @Inject constructor(
         val w = source.width
         val h = source.height
         return when {
-            h > w -> {
-                // 竖屏图片（高 > 宽）：裁切留取上部分（Top Crop），正方形边长 = w，起点 (0, 0)
-                Bitmap.createBitmap(source, 0, 0, w, w)
-            }
+            h > w -> Bitmap.createBitmap(source, 0, 0, w, w)
             w > h -> {
-                // 横屏图片（宽 > 高）：以中轴线为准（Center Crop），将两侧对称裁切，留取中间部分
                 val left = (w - h) / 2
                 Bitmap.createBitmap(source, left, 0, h, h)
             }
@@ -244,5 +296,7 @@ class PlaylistRepositoryImpl @Inject constructor(
 
     private companion object {
         const val PLAYLIST_COVER_DIRECTORY = "playlist_covers"
+        const val MAX_PLAYLIST_COVER_DIMENSION = 512
+        const val COVER_JPEG_QUALITY = 90
     }
 }

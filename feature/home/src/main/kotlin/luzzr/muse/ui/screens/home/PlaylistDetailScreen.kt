@@ -1,5 +1,6 @@
 package luzzr.muse.ui.screens.home
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,13 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -44,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +49,7 @@ import luzzr.muse.ui.components.AlbumArtThumbnail
 import luzzr.muse.ui.components.MuseDualActionRow
 import luzzr.muse.ui.components.MusePrimaryAction
 import luzzr.muse.ui.components.SongListItem
+import luzzr.muse.ui.components.SongMenuItem
 import luzzr.muse.ui.theme.AppSpacing
 import luzzr.muse.ui.theme.MuseDimens
 import luzzr.muse.ui.theme.MuseIcons
@@ -62,10 +58,12 @@ import luzzr.muse.ui.theme.MuseIcons
 @Composable
 fun PlaylistDetailScreen(
     playlistName: String,
+    playlistDescription: String = "",
     playlistArtworkUri: String? = null,
     songs: List<Song>,
     isLoading: Boolean,
     currentSong: Song?,
+    isAudioPlaying: Boolean = false,
     innerPadding: PaddingValues = PaddingValues(),
     onBack: () -> Unit = {},
     onPlayAll: () -> Unit = {},
@@ -76,12 +74,21 @@ fun PlaylistDetailScreen(
     onUpdateArtwork: (String?) -> Unit = {},
     onRemoveSong: (Long) -> Unit = {}
 ) {
+    val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        uri?.let { onUpdateArtwork(it.toString()) }
+        uri?.let {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    it,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            onUpdateArtwork(it.toString())
+        }
     }
 
     Scaffold(
@@ -131,7 +138,7 @@ fun PlaylistDetailScreen(
                             text = { Text(stringResource(R.string.playlist_change_cover)) },
                             onClick = {
                                 showMenu = false
-                                imagePickerLauncher.launch("image/*")
+                                imagePickerLauncher.launch(arrayOf("image/*"))
                             },
                             leadingIcon = {
                                 Icon(MuseIcons.Image, contentDescription = null)
@@ -173,8 +180,10 @@ fun PlaylistDetailScreen(
                 EmptyPlaylistState()
             } else {
                 Column(modifier = Modifier.fillMaxSize()) {
+                    val removeFromPlaylistLabel = stringResource(R.string.remove_from_playlist)
                     PlaylistHeader(
                         playlistName = playlistName,
+                        playlistDescription = playlistDescription,
                         artworkUri = playlistArtworkUri,
                         songCount = songs.size,
                         onPlayAll = onPlayAll,
@@ -193,8 +202,16 @@ fun PlaylistDetailScreen(
                             SongListItem(
                                 song = song,
                                 isPlaying = currentSong?.id == song.id,
+                                isAudioPlaying = isAudioPlaying,
                                 onClick = { onPlaySong(index) },
-                                artworkSize = MuseDimens.ArtworkSizeSmall
+                                menuItems = listOf(
+                                    SongMenuItem(
+                                        label = removeFromPlaylistLabel,
+                                        isDestructive = true,
+                                        onClick = { onRemoveSong(song.id) }
+                                    )
+                                ),
+                                artworkSize = MuseDimens.ArtworkSizeMedium
                             )
                         }
                         item { Spacer(Modifier.height(MuseDimens.MiniPlayerClearance)) }
@@ -206,7 +223,14 @@ fun PlaylistDetailScreen(
 }
 
 @Composable
-private fun PlaylistHeader(playlistName: String, artworkUri: String?, songCount: Int, onPlayAll: () -> Unit, onShuffle: () -> Unit) {
+private fun PlaylistHeader(
+    playlistName: String,
+    playlistDescription: String,
+    artworkUri: String?,
+    songCount: Int,
+    onPlayAll: () -> Unit,
+    onShuffle: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -236,6 +260,16 @@ private fun PlaylistHeader(playlistName: String, artworkUri: String?, songCount:
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (playlistDescription.isNotBlank()) {
+                Spacer(Modifier.height(AppSpacing.xxxs))
+                Text(
+                    text = playlistDescription,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Spacer(Modifier.height(AppSpacing.xxs))
             Text(
                 text = stringResource(R.string.playlist_song_count, songCount),

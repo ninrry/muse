@@ -86,6 +86,55 @@ class Mp4MetadataAtomWriterTest {
         assertEquals(-1, file.readBytes().indexOf("covr".toByteArray(Charsets.US_ASCII)))
     }
 
+    @Test
+    fun `writeTextMetadata leaves mdat-before-moov stco offsets unchanged`() {
+        val ftyp = box("ftyp", byteArrayOf('M'.code.toByte(), '4'.code.toByte(), 'A'.code.toByte(), ' '.code.toByte()))
+        val mdat = box("mdat", ByteArray(40) { 0x22 })
+        val chunkOffsetBeforeMoov = ftyp.size + 8
+        val moov = makeMoov(makeStco(chunkOffsetBeforeMoov))
+        val file = temporaryFolder.newFile("mdat_first.m4a")
+        file.writeBytes(concat(ftyp, mdat, moov))
+
+        assertTrue(Mp4MetadataAtomWriter.writeTextMetadata(file, title = "Updated Title"))
+        assertEquals(chunkOffsetBeforeMoov, readStcoOffset(file.readBytes()))
+        assertEquals("Updated Title", Mp4MetadataAtomWriter.readMetadata(file)?.title)
+    }
+
+    @Test
+    fun `QuickTime non-FullBox meta preserves child hdlr and ilst without stripping 4 bytes`() {
+        val ftyp = box("ftyp", byteArrayOf('M'.code.toByte(), '4'.code.toByte(), 'A'.code.toByte(), ' '.code.toByte()))
+        val hdlr = box("hdlr", ByteArray(25))
+        val ilst = box("ilst", ByteArray(0))
+        // QuickTime style: meta payload starts directly with child atom 'hdlr' (no 4-byte FullBox header)
+        val quickTimeMeta = box("meta", concat(hdlr, ilst))
+        val mdat = box("mdat", ByteArray(24) { 0x33 })
+        val placeholderTrack = box("trak", box("mdia", box("minf", box("stbl", makeStco(0)))))
+        val moovPlaceholder = box("moov", concat(placeholderTrack, box("udta", quickTimeMeta)))
+        val offset = ftyp.size + moovPlaceholder.size + 8
+        val realTrack = box("trak", box("mdia", box("minf", box("stbl", makeStco(offset)))))
+        val moov = box("moov", concat(realTrack, box("udta", quickTimeMeta)))
+        val file = temporaryFolder.newFile("quicktime.m4a")
+        file.writeBytes(concat(ftyp, moov, mdat))
+
+        assertTrue(Mp4MetadataAtomWriter.writeTextMetadata(file, title = "QT Title", albumArtist = "QT AA", trackNumber = 7))
+        val meta = Mp4MetadataAtomWriter.readMetadata(file)
+        assertEquals("QT Title", meta?.title)
+        assertEquals("QT AA", meta?.albumArtist)
+        assertEquals(7, meta?.trackNumber)
+    }
+
+    @Test
+    fun `writeLyrics and readLyrics round-trip on MP4 container`() {
+        val original = makeMp4WithMoovBeforeMdat()
+        val file = temporaryFolder.newFile("lyrics.m4a")
+        file.writeBytes(original)
+
+        assertTrue(Mp4MetadataAtomWriter.writeLyrics(file, file, "[00:05.00]Lyrics Line"))
+        assertEquals("[00:05.00]Lyrics Line", Mp4MetadataAtomWriter.readLyrics(file))
+        assertTrue(Mp4MetadataAtomWriter.writeLyrics(file, file, null))
+        assertEquals(null, Mp4MetadataAtomWriter.readLyrics(file))
+    }
+
     private fun makeMp4WithMoovBeforeMdat(): ByteArray {
         val ftyp = box("ftyp", byteArrayOf('M'.code.toByte(), '4'.code.toByte(), 'A'.code.toByte(), ' '.code.toByte()))
         val placeholderStco = makeStco(0)

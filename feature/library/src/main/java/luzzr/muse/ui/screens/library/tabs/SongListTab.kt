@@ -58,6 +58,7 @@ fun SongListTab(
     onEditMetadata: (Song) -> Unit,
     onDeleteSong: (Song) -> Unit,
     onAddToPlaylist: (Song) -> Unit,
+    isAudioPlaying: Boolean = false,
     isSelectionMode: Boolean = false,
     selectedSongIds: Set<Long> = emptySet(),
     onEnterSelectionMode: () -> Unit = {},
@@ -68,7 +69,8 @@ fun SongListTab(
     onFetchLyricsForSelected: () -> Unit = {},
     lyricsFetchProgress: Pair<Int, Int>? = null,
     showAlphabetIndex: Boolean = true,
-    sortType: SortType = SortType.TITLE_ASC
+    sortType: SortType = SortType.TITLE_ASC,
+    isSearching: Boolean = false
 ) {
     BackHandler(enabled = isSelectionMode) {
         onExitSelectionMode()
@@ -76,7 +78,10 @@ fun SongListTab(
 
     if (songs.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(stringResource(R.string.library_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = stringResource(if (isSearching) R.string.library_search_empty else R.string.library_empty),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         return
     }
@@ -95,10 +100,10 @@ fun SongListTab(
         buildSectionIndex(sectionKeys, headerOffset)
     }
 
-    val letters = remember(sectionIndexMap, indexMode, sortType) {
+    val indexEntries = remember(sectionIndexMap, indexMode, sortType) {
         when (indexMode) {
             IndexMode.Alphabet -> {
-                val base = ALPHABET_INDEX.filter { it in sectionIndexMap.keys }
+                val base = ALPHABET_INDEX.filter { it in sectionIndexMap.keys }.map { Bucket(it, it.toString()) }
                 if (sortType == SortType.TITLE_DESC ||
                     sortType == SortType.ARTIST_DESC ||
                     sortType == SortType.ALBUM_DESC
@@ -109,17 +114,19 @@ fun SongListTab(
                 }
             }
             IndexMode.Duration -> {
-                val base = DURATION_BUCKETS.filter { it.letter in sectionIndexMap.keys }.map { it.letter }
+                val base = DURATION_BUCKETS.filter { it.letter in sectionIndexMap.keys }
                 if (sortType == SortType.DURATION_DESC) base.asReversed() else base
             }
             IndexMode.Date -> {
-                // DATE_ADDED_DESC = newest first → T,W,M,Y,O; ASC reverses
-                val base = DATE_BUCKETS.filter { it.letter in sectionIndexMap.keys }.map { it.letter }
+                // DATE_ADDED_DESC = newest first → 今,周,月,年,旧; ASC reverses
+                val base = DATE_BUCKETS.filter { it.letter in sectionIndexMap.keys }
                 if (sortType == SortType.DATE_ADDED_ASC) base.asReversed() else base
             }
             IndexMode.None -> emptyList()
         }
     }
+    val letters = remember(indexEntries) { indexEntries.map { it.letter } }
+    val displayLabels = remember(indexEntries) { indexEntries.map { it.label } }
 
     val alphabetEnabled = showAlphabetIndex && !isSelectionMode && letters.isNotEmpty()
     val reduceMotion = luzzr.muse.ui.components.LocalReduceMotion.current
@@ -148,7 +155,7 @@ fun SongListTab(
                     start = AppSpacing.xs,
                     end = if (alphabetEnabled) AppSpacing.xs + 44.dp else AppSpacing.xs,
                     top = AppSpacing.xxxs,
-                    bottom = 160.dp
+                    bottom = if (isSelectionMode) AppSpacing.md else 160.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xxxs)
             ) {
@@ -174,10 +181,11 @@ fun SongListTab(
                             SongListItem(
                                 song = song,
                                 isPlaying = currentSongId == song.id,
+                                isAudioPlaying = isAudioPlaying,
                                 onClick = { onToggleSelection(song.id) },
                                 onLongClick = { onToggleSelection(song.id) },
                                 menuItems = emptyList(),
-                                artworkSize = MuseDimens.ArtworkSizeSmall,
+                                artworkSize = MuseDimens.ArtworkSizeMedium,
                                 selectionMode = true,
                                 isSelected = isSelected,
                                 onSelectionChanged = { onToggleSelection(song.id) }
@@ -186,6 +194,7 @@ fun SongListTab(
                             SongListItem(
                                 song = song,
                                 isPlaying = currentSongId == song.id,
+                                isAudioPlaying = isAudioPlaying,
                                 onClick = { onPlaySongs(songs, index) },
                                 onLongClick = {
                                     onEnterSelectionMode()
@@ -216,6 +225,7 @@ fun SongListTab(
                         .fillMaxHeight()
                         .padding(end = 2.dp, top = AppSpacing.xs, bottom = 116.dp),
                     letters = letters,
+                    displayLabels = displayLabels,
                     onLetterSelected = { index ->
                         val letter = letters.getOrNull(index) ?: return@AlphabetIndexBar
                         val target = sectionIndexMap[letter] ?: return@AlphabetIndexBar
@@ -289,7 +299,7 @@ private val DATE_BUCKETS = listOf(
     Bucket('W', "周"),
     Bucket('M', "月"),
     Bucket('Y', "年"),
-    Bucket('O', "更早")
+    Bucket('O', "旧")
 )
 
 /**

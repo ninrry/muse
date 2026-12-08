@@ -8,10 +8,12 @@
     <string name="player_prev">上一首</string>
     <string name="player_shuffle">随机播放</string>
     <string name="player_now_playing">正在播放</string>
+    <string name="player_album_artwork_cd">%1$s - %2$s 的专辑封面</string>
     <string name="player_not_playing">未在播放</string>
     <string name="player_select_hint">从首页或曲库中选择歌曲播放</string>
     <string name="player_lyrics_empty">暂无歌词</string>
     <string name="player_queue">播放队列</string>
+    <string name="player_queue_title_count">播放队列 (%d)</string>
     <string name="player_queue_empty">队列为空</string>
     <string name="player_queue_item">%1$s – %2$s</string>
     <string name="player_queue_current_item">%1$s – %2$s</string>
@@ -38,6 +40,10 @@
     <string name="player_calibration_adjust">调整歌词时间轴</string>
     <string name="player_reset_offset">重置歌词偏移</string>
     <string name="player_confirm_close">确认并关闭</string>
+    <string name="player_more_options">更多选项</string>
+    <string name="player_more_sheet_title">播放与歌词工具</string>
+    <string name="player_tap_cover_lyrics">轻点封面切换歌词</string>
+    <string name="player_lyrics_fetch_cta">抓取歌词</string>
 
     <string name="sleep_timer_title">定时关闭</string>
     <string name="sleep_timer_off">关闭</string>

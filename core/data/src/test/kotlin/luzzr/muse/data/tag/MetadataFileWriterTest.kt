@@ -207,10 +207,9 @@ class MetadataFileWriterTest {
     }
 
     @Test
-    fun `updateSongWithMetadata updates uri after automatic rename`() = runTest {
+    fun `updateSongWithMetadata preserves physical file path without automatic rename`() = runTest {
         val sourceFile = temporaryFolder.newFile("source.mp3")
         sourceFile.writeBytes("original-bytes".toByteArray())
-        val targetFile = File(sourceFile.parentFile, "Renamed.mp3")
         val scannedUri = "content://media/external/audio/media/99"
         every { contentResolver.openInputStream(any()) } returns null
         every {
@@ -220,8 +219,8 @@ class MetadataFileWriterTest {
             OperationResult.Success(Unit)
         }
         coEvery {
-            mediaStoreFileRefresher.refresh(sourceFile.absolutePath, targetFile.absolutePath)
-        } returns mapOf(targetFile.absolutePath to scannedUri)
+            mediaStoreFileRefresher.refresh(sourceFile.absolutePath)
+        } returns mapOf(sourceFile.absolutePath to scannedUri)
 
         val result = writer.updateSongWithMetadata(
             song = song.copy(filePath = sourceFile.absolutePath),
@@ -230,13 +229,12 @@ class MetadataFileWriterTest {
         )
 
         assertTrue(result.isSuccess)
-        val renamed = (result as OperationResult.Success).value
-        assertEquals(targetFile.absolutePath, renamed.filePath)
-        assertEquals(scannedUri, renamed.uri)
-        assertTrue(targetFile.exists())
-        assertFalse(sourceFile.exists())
+        val updated = (result as OperationResult.Success).value
+        assertEquals(sourceFile.absolutePath, updated.filePath)
+        assertEquals(scannedUri, updated.uri)
+        assertTrue(sourceFile.exists())
         coVerify(exactly = 1) {
-            songDao.updateSongMeta(9, "Renamed", scannedUri, targetFile.absolutePath, any(), any())
+            songDao.updateSongMeta(9, "Renamed", scannedUri, sourceFile.absolutePath, any(), any())
         }
     }
 

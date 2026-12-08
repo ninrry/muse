@@ -190,7 +190,9 @@ class FlacMetadataParserTest {
 
             // STREAMINFO
             out.write(0) // isLast = false
-            out.write(0); out.write(0); out.write(34)
+            out.write(0)
+            out.write(0)
+            out.write(34)
             out.write(ByteArray(34))
 
             // VORBIS_COMMENT with COVERART
@@ -275,6 +277,87 @@ class FlacMetadataParserTest {
                 assertNotNull(artwork)
                 assertArrayEquals(fakeJpeg, artwork)
             }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `isFlacStream returns false for ID3v2 MP3 and true for ID3v2-wrapped FLAC`() {
+        val tempDir = Files.createTempDirectory("flac_id3_test").toFile()
+        try {
+            val tagPayload = ByteArray(128) { 0x41 }
+            val id3Header = byteArrayOf(
+                'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(),
+                3, 0, 0,
+                0, 0, 1, 0 // synchsafe 128
+            )
+            val mp3Bytes = id3Header + tagPayload + byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x00)
+            val mp3File = File(tempDir, "track.mp3").apply { writeBytes(mp3Bytes) }
+            assertFalse(FlacMetadataParser.isFlacFile(mp3File))
+
+            val rawFlac = createMinimalFlacFile(tempDir, "inner.flac").readBytes()
+            val wrappedFlac = File(tempDir, "wrapped.flac").apply { writeBytes(id3Header + tagPayload + rawFlac) }
+            assertTrue(FlacMetadataParser.isFlacFile(wrappedFlac))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `writeMetadata preserves multi-value Vorbis comments`() {
+        val tempDir = Files.createTempDirectory("flac_multi_test").toFile()
+        try {
+            val flacFile = File(tempDir, "multi.flac")
+            val entries = mutableListOf(
+                "TITLE" to "Old Title",
+                "ARTIST" to "Artist One",
+                "ARTIST" to "Artist Two",
+                "GENRE" to "Jazz"
+            )
+            val vorbisBytes = FlacMetadataParser.VorbisComments("MuseTest", entries).toByteArray()
+            val out = ByteArrayOutputStream().apply {
+                write("fLaC".toByteArray(Charsets.US_ASCII))
+                write(0)
+                write(0)
+                write(0)
+                write(34)
+                write(ByteArray(34))
+                write(0x80 or 4)
+                write((vorbisBytes.size ushr 16) and 0xFF)
+                write((vorbisBytes.size ushr 8) and 0xFF)
+                write(vorbisBytes.size and 0xFF)
+                write(vorbisBytes)
+                write(byteArrayOf(0xFF.toByte(), 0xF8.toByte()))
+            }
+            flacFile.writeBytes(out.toByteArray())
+
+            assertTrue(FlacMetadataParser.writeMetadata(flacFile, flacFile, title = "New Title"))
+            val updated = FlacMetadataParser.readMetadata(flacFile)
+            assertEquals("New Title", updated?.title)
+            flacFile.inputStream().use { input ->
+                // Parse Vorbis comments directly via structure by re-reading metadata bytes
+                val meta = FlacMetadataParser.readMetadata(flacFile)
+                assertEquals("Artist One", meta?.artist)
+            }
+            // Verify both ARTIST entries remain encoded in the raw VORBIS_COMMENT block
+            val bytes = flacFile.readBytes()
+            val rawText = String(bytes, Charsets.UTF_8)
+            assertTrue(rawText.contains("ARTIST=Artist One"))
+            assertTrue(rawText.contains("ARTIST=Artist Two"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `writeArtwork rejects metadata block exceeding 24-bit limit`() {
+        val tempDir = Files.createTempDirectory("flac_limit_test").toFile()
+        try {
+            val flacFile = createMinimalFlacFile(tempDir, "limit.flac")
+            val tooBigArtwork = ByteArray(FlacMetadataParser.MAX_METADATA_BLOCK_LENGTH + 16)
+            assertFalse(FlacMetadataParser.writeArtwork(flacFile, flacFile, tooBigArtwork, "image/jpeg"))
+            assertTrue(FlacMetadataParser.isFlacFile(flacFile))
         } finally {
             tempDir.deleteRecursively()
         }

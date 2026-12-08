@@ -1,22 +1,17 @@
 package luzzr.muse.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,16 +20,20 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,12 +41,13 @@ import kotlin.math.roundToInt
 
 /**
  * iOS 通讯录式侧边字母条：无矩形底、无阴影。
- * 反馈 = 字母缩放/变色 + 跟随手指的圆形气泡 + 轻触觉。
+ * 单 Canvas + 预测量字形绘制，避免 27 个子组件与逐字母动画对象分配。
  */
 @Composable
 fun AlphabetIndexBar(
     modifier: Modifier = Modifier,
     letters: List<Char> = ALPHABET_INDEX,
+    displayLabels: List<String>? = null,
     onLetterSelected: (Int) -> Unit = {},
     currentIndex: Int = -1,
     availableIndices: Set<Int> = letters.indices.toSet(),
@@ -55,21 +55,60 @@ fun AlphabetIndexBar(
 ) {
     var selectedIndex by remember { mutableIntStateOf(-1) }
     var isInteracting by remember { mutableStateOf(false) }
-    // 气泡相对 bar 顶部的 Y（px），跟随手指
     var bubbleY by remember { mutableFloatStateOf(0f) }
+    var barHeightPx by remember { mutableFloatStateOf(0f) }
+
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val maxSlotHeightPx = with(density) { 26.dp.toPx() }
+
+    val resolvedLabels = remember(letters, displayLabels) {
+        if (displayLabels != null && displayLabels.size == letters.size) {
+            displayLabels
+        } else {
+            letters.map { it.toString() }
+        }
+    }
+
+    val latestLabels by rememberUpdatedState(resolvedLabels)
+    val latestAvailableIndices by rememberUpdatedState(availableIndices)
+    val latestOnLetterSelected by rememberUpdatedState(onLetterSelected)
+
+    val normalStyle = MaterialTheme.typography.labelSmall.copy(
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium
+    )
+    val activeStyle = MaterialTheme.typography.labelSmall.copy(
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+    val measuredLayouts = remember(resolvedLabels, normalStyle, activeStyle, textMeasurer) {
+        resolvedLabels.map { str ->
+            Pair(
+                textMeasurer.measure(str, style = normalStyle),
+                textMeasurer.measure(str, style = activeStyle)
+            )
+        }
+    }
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val availableColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.92f)
+    val unavailableColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
 
     fun selectAt(y: Float, height: Float) {
-        if (letters.isEmpty() || height <= 0f) return
-        val itemHeight = height / letters.size
-        val index = (y / itemHeight).toInt().coerceIn(0, letters.lastIndex)
-        bubbleY = (index + 0.5f) * itemHeight
+        val labels = latestLabels
+        if (labels.isEmpty() || height <= 0f) return
+        val itemHeight = (height / labels.size).coerceAtMost(maxSlotHeightPx)
+        val trackHeight = itemHeight * labels.size
+        val trackTop = (height - trackHeight) / 2f
+        val index = ((y - trackTop) / itemHeight).toInt().coerceIn(0, labels.lastIndex)
+        bubbleY = trackTop + (index + 0.5f) * itemHeight
         if (index != selectedIndex) {
             selectedIndex = index
-            if (index in availableIndices) {
+            if (index in latestAvailableIndices) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onLetterSelected(index)
+                latestOnLetterSelected(index)
             }
         }
     }
@@ -78,8 +117,9 @@ fun AlphabetIndexBar(
         modifier = modifier
             .width(48.dp)
             .fillMaxHeight()
+            .onSizeChanged { barHeightPx = it.height.toFloat() }
             // 刻意无 background / 无 elevation，避免任何矩形阴影
-            .pointerInput(letters) {
+            .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = { offset ->
                         isInteracting = true
@@ -99,7 +139,7 @@ fun AlphabetIndexBar(
                     }
                 )
             }
-            .pointerInput(letters) {
+            .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = { offset ->
                         isInteracting = true
@@ -115,79 +155,60 @@ fun AlphabetIndexBar(
             },
         contentAlignment = Alignment.Center
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            letters.forEachIndexed { index, letter ->
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            if (resolvedLabels.isEmpty()) return@Canvas
+            val itemHeight = (size.height / resolvedLabels.size).coerceAtMost(maxSlotHeightPx)
+            val trackHeight = itemHeight * resolvedLabels.size
+            val trackTop = (size.height - trackHeight) / 2f
+            for (index in resolvedLabels.indices) {
                 val isAvailable = index in availableIndices
                 val isActive = selectedIndex == index ||
                     (!isInteracting && selectedIndex < 0 && currentIndex == index)
-
-                val textColor by animateColorAsState(
-                    targetValue = when {
-                        isActive -> MaterialTheme.colorScheme.primary
-                        isAvailable -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.92f)
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
-                    },
-                    animationSpec = tween(80),
-                    label = "letter_color"
-                )
-                val scale by animateFloatAsState(
-                    targetValue = if (isActive) 1.25f else 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "letter_scale"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = letter.toString(),
-                        color = textColor,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                    )
+                val (normalLayout, activeLayout) = measuredLayouts[index]
+                val layout = if (isActive) activeLayout else normalLayout
+                val color = when {
+                    isActive -> primaryColor
+                    isAvailable -> availableColor
+                    else -> unavailableColor
                 }
+                val x = (size.width - layout.size.width) / 2f
+                val y = trackTop + index * itemHeight + (itemHeight - layout.size.height) / 2f
+                drawText(
+                    textLayoutResult = layout,
+                    color = color,
+                    topLeft = Offset(x, y)
+                )
             }
         }
 
-        // 仅交互时显示气泡，跟随当前字母；无 idle 常驻方块
-        val showBubble = showCurrentIndicator && isInteracting && selectedIndex in letters.indices
+        // 仅交互时显示气泡，跟随当前标签；无 idle 常驻方块
+        val showBubble = showCurrentIndicator && isInteracting && selectedIndex in resolvedLabels.indices
         if (showBubble) {
-            val letter = letters[selectedIndex]
-            val bubbleSizePx = with(density) { 36.dp.toPx() }
+            val labelText = resolvedLabels[selectedIndex]
+            val bubbleHeightPx = with(density) { 36.dp.toPx() }
+            val bubbleOffsetXPx = with(density) { 46.dp.roundToPx() }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .offset {
+                        val maxY = (barHeightPx - bubbleHeightPx).coerceAtLeast(0f)
                         IntOffset(
-                            x = -with(density) { 42.dp.roundToPx() },
-                            y = (bubbleY - bubbleSizePx / 2f).roundToInt()
+                            x = -bubbleOffsetXPx,
+                            y = (bubbleY - bubbleHeightPx / 2f).coerceIn(0f, maxY).roundToInt()
                         )
                     }
-                    .size(36.dp)
-                    .clip(CircleShape)
+                    .defaultMinSize(minWidth = 36.dp, minHeight = 36.dp)
+                    .clip(RoundedCornerShape(999.dp))
                     .background(MaterialTheme.colorScheme.primary)
-                    .graphicsLayer {
-                        // 轻微弹出，无阴影 elevation
-                        scaleX = 1f
-                        scaleY = 1f
-                    },
+                    .padding(horizontal = if (labelText.length > 1) 10.dp else 0.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = letter.toString(),
+                    text = labelText,
                     color = MaterialTheme.colorScheme.onPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = if (labelText.length > 1) 13.sp else 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
                 )
             }
         }

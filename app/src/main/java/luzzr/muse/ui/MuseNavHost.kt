@@ -38,7 +38,8 @@ fun MuseNavHost(
     hasNotificationPermission: Boolean = true,
     onRequestPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit = {},
-    showAudiobook: Boolean = true
+    showAudiobook: Boolean = true,
+    onBottomChromeHiddenChange: (Boolean) -> Unit = {}
 ) {
     // 底部导航Tab顺序: Home(0) -> Library(1) -> Audiobook(2) -> Settings(3)
     // 从左边Tab到右边Tab：新页面从右边滑入
@@ -207,7 +208,10 @@ fun MuseNavHost(
         }
 
         composable(Screen.Library.route) {
-            LibraryScreen(innerPadding = innerPadding)
+            LibraryScreen(
+                innerPadding = innerPadding,
+                onSelectionModeChange = onBottomChromeHiddenChange
+            )
         }
         composable(Screen.Audiobook.route) {
             luzzr.muse.ui.screens.audiobook.ReadAlongShelfRoute(

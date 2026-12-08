@@ -2,9 +2,17 @@ package luzzr.muse.data.network
 
 import luzzr.muse.domain.model.LrcLine
 import luzzr.muse.domain.model.LyricsResult
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.runBlocking
 
 /**
  * Unit tests for [LyricsFetcher] cache management.
@@ -119,6 +127,59 @@ class LyricsFetcherTest {
         // After clear, restore should work (no existing entry)
         fetcher.restoreToCache(1L, makeLyricsResult(id = 1L, trackName = "After"))
         assertEquals("After", fetcher.getCachedResult(1L)?.trackName)
+    }
+
+    @Test
+    fun `searchCandidates queries providers concurrently and ranks word-timed and source priority`() = runBlocking {
+        val requestedUrls = CopyOnWriteArrayList<String>()
+        val qqLrcBase64 = "[00:01.00]故事的小黄花".encodeUtf8().base64()
+        val stubClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                requestedUrls += url
+                val (code, jsonBody) = when {
+                    url.startsWith("https://c.y.qq.com/soso/") ->
+                        200 to
+                            """{"code":0,"data":{"song":{"list":[{"songmid":"qq1",""" +
+                            """"songname":"晴天","albumname":"叶惠美","singer":[{"name":"周杰伦"}]}]}}}"""
+                    url.startsWith("https://c.y.qq.com/lyric/") ->
+                        200 to
+                            """{"code":0,"lyric":"$qqLrcBase64"}"""
+                    url.startsWith("https://lrclib.net/api/search") ->
+                        200 to
+                            """[{"id":9,"name":"晴天","artistName":"周杰伦","albumName":"叶惠美",""" +
+                            """"duration":269.0,"syncedLyrics":"[00:01.00]故事的小黄花"}]"""
+                    url.startsWith("https://lrclib.net/api/get") ->
+                        200 to
+                            """{"id":10,"name":"晴天","artistName":"周杰伦","albumName":"叶惠美",""" +
+                            """"duration":269.0,"plainLyrics":"故事的小黄花"}"""
+                    else -> 404 to "{}"
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(code)
+                    .message(if (code == 200) "OK" else "Not Found")
+                    .body(jsonBody.toResponseBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+            }
+            .build()
+        val concurrentFetcher = LyricsFetcher(stubClient)
+
+        val candidates = concurrentFetcher.searchCandidates(
+            title = "晴天",
+            artist = "周杰伦",
+            album = "叶惠美",
+            maxResults = 10
+        )
+
+        assertTrue(requestedUrls.any { it.contains("c.y.qq.com") })
+        assertTrue(requestedUrls.any { it.contains("lrclib.net/api/search") })
+        assertTrue(requestedUrls.any { it.contains("lrclib.net/api/get") })
+        assertEquals(listOf("qq", "lrclib", "lrclib"), candidates.map { it.source })
+        assertTrue(candidates[0].syncedLines.isNotEmpty())
+        assertTrue(candidates[1].syncedLines.isNotEmpty())
+        assertTrue(candidates[2].syncedLines.isEmpty())
     }
 
     // -- Helpers -------------------------------------------------

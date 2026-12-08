@@ -97,6 +97,11 @@ class LibraryViewModel @Inject constructor(
         .map { it.currentSong }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val isPlaying: StateFlow<Boolean> = playbackController.state
+        .map { it.isPlaying }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     private val _albums = MutableStateFlow<List<Album>>(emptyList())
     val albums: StateFlow<List<Album>> = _albums.asStateFlow()
 
@@ -114,10 +119,27 @@ class LibraryViewModel @Inject constructor(
 
     private val _searchState = MutableStateFlow(LibrarySearchState())
     private var searchJob: Job? = null
+    private var metadataSearchJob: Job? = null
     val searchQuery: StateFlow<String> = _searchState.map { it.query }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
     val searchResults: StateFlow<List<Song>> = _searchState.map { it.results }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val filteredAlbums: StateFlow<List<Album>> = combine(_albums, _searchState) { allAlbums, state ->
+        val trimmed = state.query.trim()
+        if (trimmed.isEmpty()) {
+            allAlbums
+        } else {
+            allAlbums.filter { album -> matchesSearchQuery(trimmed, album.title, album.artist) }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val filteredArtists: StateFlow<List<Artist>> = combine(_artists, _searchState) { allArtists, state ->
+        val trimmed = state.query.trim()
+        if (trimmed.isEmpty()) {
+            allArtists
+        } else {
+            allArtists.filter { artist -> matchesSearchQuery(trimmed, artist.name) }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val _songToDelete = MutableStateFlow<Song?>(null)
     val songToDelete: StateFlow<Song?> = _songToDelete.asStateFlow()
     private val _songToAddToPlaylist = MutableStateFlow<Song?>(null)
@@ -336,6 +358,12 @@ class LibraryViewModel @Inject constructor(
         playbackActionController.playSongAtIndex(songList, startIndex)
     }
 
+    fun playShuffled(songList: List<Song>) {
+        if (songList.isNotEmpty()) {
+            playbackActionController.playShuffled(songList)
+        }
+    }
+
     fun playAll(startIndex: Int = 0) {
         val list = if (_searchState.value.query.isNotBlank()) _searchState.value.results else songs.value
         if (list.isNotEmpty()) playSongs(list, startIndex)
@@ -350,6 +378,7 @@ class LibraryViewModel @Inject constructor(
     fun showAlbumSongs(album: Album) {
         viewModelScope.launch {
             val songs = getSongsByAlbumUseCase(album.title)
+            _artistDetail.value = null
             _albumDetail.value = album to songs
         }
     }
@@ -360,7 +389,16 @@ class LibraryViewModel @Inject constructor(
     fun showArtistSongs(artist: Artist) {
         viewModelScope.launch {
             val songs = getSongsByArtistUseCase(artist.name)
+            _albumDetail.value = null
             _artistDetail.value = artist to songs
+        }
+    }
+
+    private fun matchesSearchQuery(query: String, vararg fields: String): Boolean {
+        val normalizedQuery = query.lowercase(java.util.Locale.ROOT)
+        return fields.any { field ->
+            field.lowercase(java.util.Locale.ROOT).contains(normalizedQuery) ||
+                Pinyin.sortKey(field).lowercase(java.util.Locale.ROOT).contains(normalizedQuery)
         }
     }
 
@@ -436,6 +474,7 @@ class LibraryViewModel @Inject constructor(
 
     fun searchMetadataExact(title: String, artist: String) {
         val song = _metadataState.value.searchTermsSong ?: return
+        metadataSearchJob?.cancel()
         _metadataState.value = _metadataState.value.copy(
             searchTermsSong = null,
             song = song,
@@ -444,31 +483,37 @@ class LibraryViewModel @Inject constructor(
             isFetching = true,
             isApplying = false
         )
-        viewModelScope.launch {
+        metadataSearchJob = viewModelScope.launch {
             try {
                 val results = searchMetadataUseCase.exact(
                     title = title,
                     artist = artist.ifBlank { null }
                 )
+                if (_metadataState.value.song?.id != song.id) return@launch
                 _metadataState.value = _metadataState.value.copy(results = results)
                 if (results.isEmpty()) {
                     _metadataState.value = _metadataState.value.copy(error = UiText.Resource(R.string.metadata_no_results))
                 }
             } catch (e: java.io.IOException) {
+                if (_metadataState.value.song?.id != song.id) return@launch
                 MuseLog.w("LibraryViewModel", "Exact metadata search failed", e)
                 _metadataState.value = _metadataState.value.copy(error = UiText.Resource(R.string.error_network))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: IllegalStateException) {
+                if (_metadataState.value.song?.id != song.id) return@launch
                 MuseLog.w("LibraryViewModel", "Exact metadata search returned invalid state", e)
                 _metadataState.value = _metadataState.value.copy(error = UiText.Resource(R.string.error_unknown))
             } finally {
-                _metadataState.value = _metadataState.value.copy(isFetching = false)
+                if (_metadataState.value.song?.id == song.id) {
+                    _metadataState.value = _metadataState.value.copy(isFetching = false)
+                }
             }
         }
     }
 
     fun searchMetadata(song: Song) {
+        metadataSearchJob?.cancel()
         _metadataState.value = _metadataState.value.copy(
             song = song,
             results = emptyList(),
@@ -476,23 +521,28 @@ class LibraryViewModel @Inject constructor(
             isFetching = true,
             isApplying = false
         )
-        viewModelScope.launch {
+        metadataSearchJob = viewModelScope.launch {
             try {
                 val results = searchMetadataUseCase(song.title, song.artist, song.album)
+                if (_metadataState.value.song?.id != song.id) return@launch
                 _metadataState.value = _metadataState.value.copy(results = results)
                 if (results.isEmpty()) {
                     _metadataState.value = _metadataState.value.copy(error = UiText.Resource(R.string.metadata_no_results))
                 }
             } catch (e: java.io.IOException) {
+                if (_metadataState.value.song?.id != song.id) return@launch
                 MuseLog.w("LibraryViewModel", "Metadata search failed", e)
                 _metadataState.value = _metadataState.value.copy(error = UiText.Resource(R.string.error_network))
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: IllegalStateException) {
+                if (_metadataState.value.song?.id != song.id) return@launch
                 MuseLog.w("LibraryViewModel", "Metadata search returned invalid state", e)
                 _metadataState.value = _metadataState.value.copy(error = UiText.Resource(R.string.error_unknown))
             } finally {
-                _metadataState.value = _metadataState.value.copy(isFetching = false)
+                if (_metadataState.value.song?.id == song.id) {
+                    _metadataState.value = _metadataState.value.copy(isFetching = false)
+                }
             }
         }
     }
@@ -516,7 +566,7 @@ class LibraryViewModel @Inject constructor(
                     }
                 }
                 deleteLyricsUseCase(song.id)
-                clearLyricsCacheUseCase()
+                clearLyricsCacheUseCase(song.id)
                 val coverUrl = result.coverUrl
                 if (!coverUrl.isNullOrBlank()) {
                     when (val downloadResult = artworkRepository.downloadBytes(coverUrl)) {
@@ -563,6 +613,8 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun closeMetadataSheet() {
+        metadataSearchJob?.cancel()
+        metadataSearchJob = null
         _metadataState.value = LibraryMetadataState()
     }
 
@@ -628,7 +680,7 @@ class LibraryViewModel @Inject constructor(
                 }
                 if (simpleTitle != song.title || simpleArtist != song.artist || simpleAlbum != song.album) {
                     deleteLyricsUseCase(song.id)
-                    clearLyricsCacheUseCase()
+                    clearLyricsCacheUseCase(song.id)
                 }
                 if (artworkBytes != null) {
                     val artworkTarget = findCurrentSong(song.id) ?: editedSong

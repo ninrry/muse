@@ -44,3 +44,7 @@ test-audio/
 # Misc temporary files
 *.tmp
 .cache/
+
+# Local AI / code indexing cache
+.codegraph/
+

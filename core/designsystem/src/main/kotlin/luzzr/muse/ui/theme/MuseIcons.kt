@@ -28,114 +28,184 @@ object MuseIcons {
         ).apply(block).build()
     }
 
-    val Home: ImageVector by lazy {
-        buildIcon("MuseIcons.Home") {
+    private fun buildHomeIcon(name: String, strokeWidth: Float): ImageVector = buildIcon(name) {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = strokeWidth,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(4f, 10.5f)
+            lineTo(12f, 3.5f)
+            lineTo(20f, 10.5f)
+            lineTo(20f, 20f)
+            curveTo(20f, 20.6f, 19.4f, 21f, 18.8f, 21f)
+            lineTo(14.5f, 21f)
+            lineTo(14.5f, 14.5f)
+            lineTo(9.5f, 14.5f)
+            lineTo(9.5f, 21f)
+            lineTo(5.2f, 21f)
+            curveTo(4.6f, 21f, 4f, 20.6f, 4f, 20f)
+            close()
+        }
+    }
+
+    private fun buildLibraryIcon(name: String, strokeWidth: Float): ImageVector = buildIcon(name) {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = strokeWidth,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(4f, 6f)
+            lineTo(4f, 20f)
+            moveTo(8f, 3f)
+            lineTo(8f, 20f)
+            moveTo(12f, 8f)
+            curveTo(12f, 5.8f, 13.8f, 4f, 16f, 4f)
+            curveTo(18.2f, 4f, 20f, 5.8f, 20f, 8f)
+            curveTo(20f, 10.2f, 18.2f, 12f, 16f, 12f)
+            curveTo(13.8f, 12f, 12f, 10.2f, 12f, 8f)
+            close()
+            moveTo(16f, 12f)
+            lineTo(16f, 20f)
+        }
+    }
+
+    private fun buildAudiobookIcon(name: String, strokeWidth: Float): ImageVector = buildIcon(name) {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = strokeWidth,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(4f, 19.5f)
+            curveTo(4f, 18.1f, 5.1f, 17f, 6.5f, 17f)
+            lineTo(20f, 17f)
+            moveTo(4f, 19.5f)
+            curveTo(4f, 20.9f, 5.1f, 22f, 6.5f, 22f)
+            lineTo(20f, 22f)
+            moveTo(4f, 19.5f)
+            lineTo(4f, 4.5f)
+            curveTo(4f, 3.1f, 5.1f, 2f, 6.5f, 2f)
+            lineTo(20f, 2f)
+            lineTo(20f, 22f)
+            moveTo(12f, 7f)
+            curveTo(10.3f, 7f, 9f, 8.3f, 9f, 10f)
+            curveTo(9f, 11.7f, 10.3f, 13f, 12f, 13f)
+            curveTo(13.7f, 13f, 15f, 11.7f, 15f, 10f)
+        }
+    }
+
+    private fun buildSettingsIcon(name: String, strokeWidth: Float): ImageVector = buildIcon(name) {
+        path(
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = strokeWidth,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(4f, 7f)
+            lineTo(20f, 7f)
+            moveTo(4f, 17f)
+            lineTo(20f, 17f)
+            moveTo(9f, 4f)
+            lineTo(9f, 10f)
+            moveTo(15f, 14f)
+            lineTo(15f, 20f)
+        }
+    }
+
+    val Home: ImageVector by lazy { buildHomeIcon("MuseIcons.Home", 2.15f) }
+
+    val HomeOutlined: ImageVector by lazy { buildHomeIcon("MuseIcons.HomeOutlined", 1.55f) }
+
+    val Library: ImageVector by lazy { buildLibraryIcon("MuseIcons.Library", 2.15f) }
+
+    val LibraryOutlined: ImageVector by lazy { buildLibraryIcon("MuseIcons.LibraryOutlined", 1.55f) }
+
+    val Audiobook: ImageVector by lazy { buildAudiobookIcon("MuseIcons.Audiobook", 2.15f) }
+
+    val AudiobookOutlined: ImageVector by lazy { buildAudiobookIcon("MuseIcons.AudiobookOutlined", 1.55f) }
+
+    val Settings: ImageVector by lazy { buildSettingsIcon("MuseIcons.Settings", 2.15f) }
+
+    val SettingsOutlined: ImageVector by lazy { buildSettingsIcon("MuseIcons.SettingsOutlined", 1.55f) }
+
+    val Moon: ImageVector by lazy {
+        buildIcon("MuseIcons.Moon") {
             path(
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 1.8f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round
             ) {
-                moveTo(4f, 10.5f)
-                lineTo(12f, 3.5f)
-                lineTo(20f, 10.5f)
-                lineTo(20f, 20f)
-                curveTo(20f, 20.6f, 19.4f, 21f, 18.8f, 21f)
-                lineTo(14.5f, 21f)
-                lineTo(14.5f, 14.5f)
-                lineTo(9.5f, 14.5f)
-                lineTo(9.5f, 21f)
-                lineTo(5.2f, 21f)
-                curveTo(4.6f, 21f, 4f, 20.6f, 4f, 20f)
+                moveTo(20.5f, 14.2f)
+                curveTo(19.3f, 14.7f, 18.0f, 15.0f, 16.6f, 15.0f)
+                curveTo(12.2f, 15.0f, 8.6f, 11.4f, 8.6f, 7.0f)
+                curveTo(8.6f, 5.6f, 8.9f, 4.3f, 9.4f, 3.1f)
+                curveTo(5.8f, 4.1f, 3.2f, 7.4f, 3.2f, 11.3f)
+                curveTo(3.2f, 16.0f, 7.0f, 19.8f, 11.7f, 19.8f)
+                curveTo(15.6f, 19.8f, 18.9f, 17.2f, 20.5f, 14.2f)
                 close()
             }
         }
     }
 
-    val HomeOutlined: ImageVector get() = Home
-
-    val Library: ImageVector by lazy {
-        buildIcon("MuseIcons.Library") {
+    val Sun: ImageVector by lazy {
+        buildIcon("MuseIcons.Sun") {
             path(
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 1.8f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round
             ) {
-                moveTo(4f, 6f)
-                lineTo(4f, 20f)
-                moveTo(8f, 3f)
-                lineTo(8f, 20f)
-                moveTo(12f, 8f)
-                curveTo(12f, 5.8f, 13.8f, 4f, 16f, 4f)
-                curveTo(18.2f, 4f, 20f, 5.8f, 20f, 8f)
-                curveTo(20f, 10.2f, 18.2f, 12f, 16f, 12f)
-                curveTo(13.8f, 12f, 12f, 10.2f, 12f, 8f)
+                moveTo(12f, 7.8f)
+                curveTo(14.32f, 7.8f, 16.2f, 9.68f, 16.2f, 12f)
+                curveTo(16.2f, 14.32f, 14.32f, 16.2f, 12f, 16.2f)
+                curveTo(9.68f, 16.2f, 7.8f, 14.32f, 7.8f, 12f)
+                curveTo(7.8f, 9.68f, 9.68f, 7.8f, 12f, 7.8f)
                 close()
-                moveTo(16f, 12f)
-                lineTo(16f, 20f)
+                moveTo(12f, 2.5f)
+                lineTo(12f, 4.8f)
+                moveTo(12f, 19.2f)
+                lineTo(12f, 21.5f)
+                moveTo(2.5f, 12f)
+                lineTo(4.8f, 12f)
+                moveTo(19.2f, 12f)
+                lineTo(21.5f, 12f)
+                moveTo(5.3f, 5.3f)
+                lineTo(6.9f, 6.9f)
+                moveTo(17.1f, 17.1f)
+                lineTo(18.7f, 18.7f)
+                moveTo(18.7f, 5.3f)
+                lineTo(17.1f, 6.9f)
+                moveTo(6.9f, 17.1f)
+                lineTo(5.3f, 18.7f)
             }
         }
     }
 
-    val LibraryOutlined: ImageVector get() = Library
-
-    val Audiobook: ImageVector by lazy {
-        buildIcon("MuseIcons.Audiobook") {
+    val Book: ImageVector by lazy {
+        buildIcon("MuseIcons.Book") {
             path(
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 1.8f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round
             ) {
-                moveTo(4f, 19.5f)
-                curveTo(4f, 18.1f, 5.1f, 17f, 6.5f, 17f)
-                lineTo(20f, 17f)
-                moveTo(4f, 19.5f)
-                curveTo(4f, 20.9f, 5.1f, 22f, 6.5f, 22f)
-                lineTo(20f, 22f)
-                moveTo(4f, 19.5f)
-                lineTo(4f, 4.5f)
-                curveTo(4f, 3.1f, 5.1f, 2f, 6.5f, 2f)
-                lineTo(20f, 2f)
-                lineTo(20f, 22f)
-                moveTo(12f, 7f)
-                curveTo(10.3f, 7f, 9f, 8.3f, 9f, 10f)
-                curveTo(9f, 11.7f, 10.3f, 13f, 12f, 13f)
-                curveTo(13.7f, 13f, 15f, 11.7f, 15f, 10f)
+                moveTo(12f, 6.5f)
+                lineTo(12f, 19.5f)
+                moveTo(12f, 6.5f)
+                curveTo(9.8f, 4.8f, 6.4f, 4.5f, 3f, 5.2f)
+                lineTo(3f, 18.2f)
+                curveTo(6.4f, 17.5f, 9.8f, 17.8f, 12f, 19.5f)
+                moveTo(12f, 6.5f)
+                curveTo(14.2f, 4.8f, 17.6f, 4.5f, 21f, 5.2f)
+                lineTo(21f, 18.2f)
+                curveTo(17.6f, 17.5f, 14.2f, 17.8f, 12f, 19.5f)
             }
         }
     }
-
-    val AudiobookOutlined: ImageVector get() = Audiobook
-
-    val Settings: ImageVector by lazy {
-        buildIcon("MuseIcons.Settings") {
-            path(
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.8f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round
-            ) {
-                moveTo(4f, 7f)
-                lineTo(20f, 7f)
-                moveTo(4f, 17f)
-                lineTo(20f, 17f)
-                moveTo(9f, 4f)
-                lineTo(9f, 10f)
-                moveTo(15f, 14f)
-                lineTo(15f, 20f)
-            }
-        }
-    }
-
-    val SettingsOutlined: ImageVector get() = Settings
-
-    val Moon: ImageVector get() = Settings
-
-    val Sun: ImageVector get() = Settings
-
-    val Book: ImageVector get() = Audiobook
 
     val Play: ImageVector by lazy {
         buildIcon("MuseIcons.Play") {
@@ -547,7 +617,58 @@ object MuseIcons {
         }
     }
 
-    val FolderOpen: ImageVector get() = Folder
+    val FolderOpen: ImageVector by lazy {
+        buildIcon("MuseIcons.FolderOpen") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(3f, 18.5f)
+                lineTo(3f, 6f)
+                curveTo(3f, 4.9f, 3.9f, 4f, 5f, 4f)
+                lineTo(9.5f, 4f)
+                lineTo(11.5f, 6.5f)
+                lineTo(19f, 6.5f)
+                curveTo(20.1f, 6.5f, 21f, 7.4f, 21f, 8.5f)
+                lineTo(21f, 10f)
+                moveTo(3f, 18.5f)
+                curveTo(3f, 19.4f, 3.7f, 20f, 4.6f, 20f)
+                lineTo(18.2f, 20f)
+                curveTo(19.1f, 20f, 19.9f, 19.4f, 20.1f, 18.5f)
+                lineTo(21.6f, 12f)
+                curveTo(21.8f, 11f, 21.1f, 10f, 20f, 10f)
+                lineTo(6.8f, 10f)
+                curveTo(5.9f, 10f, 5.1f, 10.6f, 4.9f, 11.5f)
+                lineTo(3f, 18.5f)
+            }
+        }
+    }
+
+    val Timer: ImageVector by lazy {
+        buildIcon("MuseIcons.Timer") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(9.5f, 2.5f)
+                lineTo(14.5f, 2.5f)
+                moveTo(12f, 2.5f)
+                lineTo(12f, 5.8f)
+                moveTo(12f, 5.8f)
+                curveTo(16.14f, 5.8f, 19.5f, 9.16f, 19.5f, 13.3f)
+                curveTo(19.5f, 17.44f, 16.14f, 20.8f, 12f, 20.8f)
+                curveTo(7.86f, 20.8f, 4.5f, 17.44f, 4.5f, 13.3f)
+                curveTo(4.5f, 9.16f, 7.86f, 5.8f, 12f, 5.8f)
+                close()
+                moveTo(12f, 13.3f)
+                lineTo(15.6f, 10.1f)
+            }
+        }
+    }
 
     val BookmarkAdd: ImageVector by lazy {
         buildIcon("MuseIcons.BookmarkAdd") {
@@ -779,6 +900,37 @@ object MuseIcons {
                 moveTo(2f, 17f)
                 lineTo(12f, 22f)
                 lineTo(22f, 17f)
+            }
+        }
+    }
+
+    val Close: ImageVector by lazy {
+        buildIcon("MuseIcons.Close") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(6f, 6f)
+                lineTo(18f, 18f)
+                moveTo(18f, 6f)
+                lineTo(6f, 18f)
+            }
+        }
+    }
+
+    val ChevronDown: ImageVector by lazy {
+        buildIcon("MuseIcons.ChevronDown") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.85f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(6f, 9f)
+                lineTo(12f, 15f)
+                lineTo(18f, 9f)
             }
         }
     }

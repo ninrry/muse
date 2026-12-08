@@ -10,12 +10,12 @@ import java.util.concurrent.TimeUnit
 
 object PeriodicWorkScheduler {
     private const val PERIODIC_SCAN_WORK = "periodic_scan"
-    private const val PERIODIC_COVER_WORK = "periodic_cover_generation"
+    private const val LEGACY_PERIODIC_COVER_WORK = "periodic_cover_generation"
+    private const val LEGACY_PERIODIC_COVER_WORK_ALT = "periodic_cover_gen"
     private const val SCHEDULER_PREFS = "periodic_work_scheduler"
     private const val KEY_MAINTENANCE_WORK_VERSION = "maintenance_work_version"
-    private const val MAINTENANCE_WORK_VERSION = 2
+    private const val MAINTENANCE_WORK_VERSION = 3
     private const val SCAN_INITIAL_DELAY_HOURS = 6L
-    private const val COVER_INITIAL_DELAY_DAYS = 1L
 
     fun schedule(context: Context) {
         val appContext = context.applicationContext
@@ -40,14 +40,8 @@ object PeriodicWorkScheduler {
                 .setInitialDelay(SCAN_INITIAL_DELAY_HOURS, TimeUnit.HOURS)
                 .build()
         )
-        workManager.enqueueUniquePeriodicWork(
-            PERIODIC_COVER_WORK,
-            maintenanceWorkPolicy,
-            PeriodicWorkRequestBuilder<PeriodicCoverGenWorker>(7, TimeUnit.DAYS)
-                .setConstraints(maintenanceConstraints)
-                .setInitialDelay(COVER_INITIAL_DELAY_DAYS, TimeUnit.DAYS)
-                .build()
-        )
+        workManager.cancelUniqueWork(LEGACY_PERIODIC_COVER_WORK)
+        workManager.cancelUniqueWork(LEGACY_PERIODIC_COVER_WORK_ALT)
         schedulerPrefs.edit {
             putInt(KEY_MAINTENANCE_WORK_VERSION, MAINTENANCE_WORK_VERSION)
         }

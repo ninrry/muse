@@ -168,4 +168,43 @@ class AudioMetadataSanitizerTest {
         assertEquals("晴天", AudioMetadataSanitizer.fixMojibake("晴天"))
         assertEquals("Taylor Swift", AudioMetadataSanitizer.fixMojibake("Taylor Swift"))
     }
+
+    @Test
+    fun `sanitize preserves numbered song titles while stripping track number prefixes`() {
+        assertEquals("21 Guns", AudioMetadataSanitizer.sanitize("21 Guns", "Green Day").title)
+        assertEquals("7 Years", AudioMetadataSanitizer.sanitize("7 Years", "Lukas Graham").title)
+        assertEquals("500 Miles", AudioMetadataSanitizer.sanitize("500 Miles", "Justin Timberlake").title)
+        assertEquals("1999", AudioMetadataSanitizer.sanitize("1999", "Prince").title)
+
+        assertEquals("晴天", AudioMetadataSanitizer.sanitize("01. 晴天", "周杰伦").title)
+        assertEquals("Song", AudioMetadataSanitizer.sanitize("02 - Song", "Artist").title)
+        assertEquals("Track", AudioMetadataSanitizer.sanitize("03_Track", "Artist").title)
+        assertEquals("Title", AudioMetadataSanitizer.sanitize("04 Title", "Artist").title)
+    }
+
+    @Test
+    fun `fixMojibake protects European Latin-1 and Unicode titles while fixing GBK album tags`() {
+        listOf(
+            "Déjà",
+            "Été",
+            "L'été",
+            "Café",
+            "Björk",
+            "東京",
+            "사랑",
+            "Rock — Roll"
+        ).forEach { expected ->
+            assertEquals(expected, AudioMetadataSanitizer.fixMojibake(expected))
+        }
+
+        val charset = java.nio.charset.Charset.forName("GB18030")
+        val titleMojibake = String("七里香".toByteArray(charset), Charsets.ISO_8859_1)
+        val artistMojibake = String("周杰伦".toByteArray(charset), Charsets.ISO_8859_1)
+        val albumMojibake = String("七里香专辑".toByteArray(charset), Charsets.ISO_8859_1)
+
+        val result = AudioMetadataSanitizer.sanitize(titleMojibake, artistMojibake, albumMojibake)
+        assertEquals("七里香", result.title)
+        assertEquals("周杰伦", result.artist)
+        assertEquals("七里香专辑", result.album)
+    }
 }

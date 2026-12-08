@@ -9,10 +9,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import luzzr.muse.core.log.MuseLog
 import luzzr.muse.domain.model.MediaClassifier
 import luzzr.muse.domain.model.Song
+import luzzr.muse.media.ActiveAudioChannel
+import luzzr.muse.media.ActiveAudioCoordinator
 import luzzr.muse.media.PlaybackController
 import luzzr.muse.media.PlaybackRepeatMode
 import luzzr.muse.media.PlaybackState
-import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,10 +24,20 @@ import kotlinx.coroutines.flow.update
 
 @Singleton
 class PlayerState @Inject constructor(
-    val sessionPersistence: SessionPersistenceManager
+    val sessionPersistence: SessionPersistenceManager,
+    private val activeAudioCoordinator: ActiveAudioCoordinator
 ) : PlaybackController {
 
+    constructor(sessionPersistence: SessionPersistenceManager) : this(
+        sessionPersistence,
+        ActiveAudioCoordinator()
+    )
+
     override val sleepTimer = SleepTimer()
+
+    init {
+        sleepTimer.onTimerElapsed = { activeAudioCoordinator.pauseAll() }
+    }
 
     private var originalPlaylist: List<Song> = emptyList()
 
@@ -104,7 +115,7 @@ class PlayerState @Inject constructor(
     // PlaybackController interface
     // ============================================================
 
-    private fun Song.toMediaItem(includeArtworkData: Boolean = false): MediaItem {
+    private fun Song.toMediaItem(): MediaItem {
         return MediaItem.Builder()
             .setMediaId(id.toString())
             .setUri(uri)
@@ -122,40 +133,10 @@ class PlayerState @Inject constructor(
                         artworkUri
                             ?.toUri()
                             ?.let(::setArtworkUri)
-                        if (includeArtworkData) {
-                            readLocalArtworkBytes(artworkUri)?.let { bytes ->
-                                setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-                            }
-                        }
                     }
                     .build()
             )
             .build()
-    }
-
-    /**
-     * HyperOS and Android 13+ can consume the media session metadata directly,
-     * without being able to open the app-private file URI. Include the current
-     * cover bytes when they are a small local cache file; keep the URI as a
-     * fallback for content providers and larger artwork.
-     */
-    private fun readLocalArtworkBytes(artwork: String?): ByteArray? {
-        val parsed = artwork?.toUri() ?: return null
-        if (parsed.scheme?.lowercase() != "file") return null
-        val path = parsed.path ?: return null
-        val file = File(path)
-        if (!file.isFile || file.length() <= 0L || file.length() > MAX_ARTWORK_DATA_BYTES) return null
-        return try {
-            file.readBytes()
-        } catch (_: SecurityException) {
-            null
-        } catch (_: java.io.IOException) {
-            null
-        }
-    }
-
-    private companion object {
-        const val MAX_ARTWORK_DATA_BYTES = 512 * 1024L
     }
 
     override fun playSongs(songs: List<Song>, startIndex: Int, enableShuffle: Boolean) {
@@ -168,45 +149,43 @@ class PlayerState @Inject constructor(
             return
         }
 
-        val playableSongs = songs.map { it.withUsableLocalArtwork() }
-        originalPlaylist = playableSongs
-        val safeStartIndex = startIndex.coerceIn(playableSongs.indices)
+        originalPlaylist = songs
+        val safeStartIndex = startIndex.coerceIn(songs.indices)
 
         val targetShuffle = enableShuffle || _shuffleMode.value
         _shuffleMode.value = targetShuffle
 
-        _currentPlaylist.value = playableSongs
-        _currentSong.value = playableSongs[safeStartIndex]
+        _currentPlaylist.value = songs
+        _currentSong.value = songs[safeStartIndex]
         _progress.value = 0L
-        _duration.value = playableSongs[safeStartIndex].duration
+        _duration.value = songs[safeStartIndex].duration
         _state.update {
             it.copy(
-                playlist = playableSongs,
-                currentSong = playableSongs[safeStartIndex],
+                playlist = songs,
+                currentSong = songs[safeStartIndex],
                 positionMs = 0L,
-                durationMs = playableSongs[safeStartIndex].duration,
+                durationMs = songs[safeStartIndex].duration,
                 shuffleEnabled = targetShuffle
             )
         }
 
         val p = player
         if (p == null) {
-            MuseLog.d("PlayerState", "playSongs: player=null, queue op (songs=${playableSongs.size})")
+            MuseLog.d("PlayerState", "playSongs: player=null, queue op (songs=${songs.size})")
             pendingOperations.add { playSongs(songs, startIndex, enableShuffle) }
             return
         }
 
-        val mediaItems = playableSongs.mapIndexed { index, song ->
-            song.toMediaItem(includeArtworkData = index == safeStartIndex)
-        }
+        val mediaItems = songs.map { song -> song.toMediaItem() }
 
-        val targetSong = playableSongs.getOrNull(safeStartIndex)
+        val targetSong = songs.getOrNull(safeStartIndex)
         val startPos = if (targetSong != null && MediaClassifier.isAudiobook(targetSong)) {
             sessionPersistence.getSavedSongProgress(targetSong.id)
         } else {
             C.TIME_UNSET
         }
 
+        activeAudioCoordinator.onChannelPlayRequested(ActiveAudioChannel.MUSIC)
         p.setMediaItems(mediaItems, safeStartIndex, startPos)
         p.repeatMode = _repeatMode.value
         p.shuffleModeEnabled = targetShuffle
@@ -216,12 +195,66 @@ class PlayerState @Inject constructor(
         saveSession()
     }
 
-    private fun Song.withUsableLocalArtwork(): Song {
-        val artwork = artworkUri ?: return this
-        val artworkUri = artwork.toUri()
-        if (artworkUri.scheme?.lowercase() != "file") return this
-        val exists = artworkUri.path?.let { File(it).exists() } == true
-        return if (exists) this else copy(artworkUri = null)
+    override fun prepareRestoredSession(
+        songs: List<Song>,
+        startIndex: Int,
+        positionMs: Long,
+        shuffleEnabled: Boolean,
+        repeatMode: PlaybackRepeatMode
+    ) {
+        if (songs.isEmpty()) {
+            _currentPlaylist.value = emptyList()
+            originalPlaylist = emptyList()
+            _currentSong.value = null
+            _isPlaying.value = false
+            _progress.value = 0L
+            _duration.value = 0L
+            _state.value = PlaybackState()
+            return
+        }
+
+        originalPlaylist = songs
+        val safeStartIndex = startIndex.coerceIn(songs.indices)
+        val safePos = positionMs.coerceAtLeast(0L)
+        val playerRepeatMode = repeatMode.toPlayerRepeatMode()
+
+        _shuffleMode.value = shuffleEnabled
+        _repeatMode.value = playerRepeatMode
+        _currentPlaylist.value = songs
+        _currentSong.value = songs[safeStartIndex]
+        _progress.value = safePos
+        _duration.value = songs[safeStartIndex].duration
+        _isPlaying.value = false
+        _state.update {
+            it.copy(
+                playlist = songs,
+                currentSong = songs[safeStartIndex],
+                isPlaying = false,
+                positionMs = safePos,
+                durationMs = songs[safeStartIndex].duration,
+                shuffleEnabled = shuffleEnabled,
+                repeatMode = repeatMode
+            )
+        }
+
+        val p = player
+        if (p == null) {
+            MuseLog.d(
+                "PlayerState",
+                "prepareRestoredSession: player=null, queue op (songs=${songs.size})"
+            )
+            pendingOperations.add {
+                prepareRestoredSession(songs, startIndex, positionMs, shuffleEnabled, repeatMode)
+            }
+            return
+        }
+
+        val mediaItems = songs.map { it.toMediaItem() }
+        p.setMediaItems(mediaItems, safeStartIndex, safePos)
+        p.repeatMode = playerRepeatMode
+        p.shuffleModeEnabled = shuffleEnabled
+        p.playWhenReady = false
+        p.prepare()
     }
 
     override fun togglePlayPause() {
@@ -237,7 +270,12 @@ class PlayerState @Inject constructor(
             playSongs(currentList, currentSongIndex, enableShuffle = _shuffleMode.value)
             return
         }
-        if (_isPlaying.value) p.pause() else p.play()
+        if (_isPlaying.value) {
+            p.pause()
+        } else {
+            activeAudioCoordinator.onChannelPlayRequested(ActiveAudioChannel.MUSIC)
+            p.play()
+        }
     }
 
     override fun seekTo(positionMs: Long) {
@@ -280,15 +318,14 @@ class PlayerState @Inject constructor(
 
     override fun regenerateShuffleQueueAndPlay() {
         val p = player ?: return
-        val original = originalPlaylist.map { it.withUsableLocalArtwork() }
+        val original = originalPlaylist
         if (original.isNotEmpty()) {
             val shuffledList = original.shuffled()
             _currentPlaylist.value = shuffledList
             _state.update { it.copy(playlist = shuffledList) }
 
-            val mediaItems = shuffledList.mapIndexed { index, song ->
-                song.toMediaItem(includeArtworkData = index == 0)
-            }
+            val mediaItems = shuffledList.map { song -> song.toMediaItem() }
+            activeAudioCoordinator.onChannelPlayRequested(ActiveAudioChannel.MUSIC)
             p.setMediaItems(mediaItems, 0, C.TIME_UNSET)
             p.prepare()
             p.play()
@@ -346,29 +383,28 @@ class PlayerState @Inject constructor(
     }
 
     override fun refreshCurrentSong(song: Song) {
-        val refreshedSong = song.withUsableLocalArtwork()
         val playlist = _currentPlaylist.value
         val updatedPlaylist = playlist.map { current ->
-            if (current.id == refreshedSong.id) refreshedSong else current
+            if (current.id == song.id) song else current
         }
 
         if (updatedPlaylist != playlist) {
             _currentPlaylist.value = updatedPlaylist
             originalPlaylist = originalPlaylist.map { current ->
-                if (current.id == refreshedSong.id) refreshedSong else current
+                if (current.id == song.id) song else current
             }
             _state.update { it.copy(playlist = updatedPlaylist) }
         }
 
-        if (_currentSong.value?.id == refreshedSong.id) {
-            updateCurrentSong(refreshedSong)
+        if (_currentSong.value?.id == song.id) {
+            updateCurrentSong(song)
         }
 
         val p = player ?: return
         if (p.mediaItemCount == 0) return
         updatedPlaylist.forEachIndexed { index, current ->
-            if (current.id == refreshedSong.id && index < p.mediaItemCount) {
-                p.replaceMediaItem(index, refreshedSong.toMediaItem(includeArtworkData = true))
+            if (current.id == song.id && index < p.mediaItemCount) {
+                p.replaceMediaItem(index, song.toMediaItem())
             }
         }
     }

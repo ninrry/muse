@@ -2,7 +2,6 @@ package luzzr.muse.data.tag
 
 import android.content.Context
 import android.database.sqlite.SQLiteException
-import android.net.Uri
 import androidx.core.net.toUri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import luzzr.muse.core.log.MuseLog
@@ -15,20 +14,15 @@ import luzzr.muse.domain.model.MetadataResult
 import luzzr.muse.domain.model.Song
 import java.io.File
 import java.io.IOException
-import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 
 @Singleton
 class MetadataFileWriter @Inject constructor(
     @ApplicationContext private val context: Context,
     private val tagEditor: TagEditor,
-    private val mediaStoreFileRefresher: MediaStoreFileRefresher
+    private val mediaStoreFileRefresher: MediaStoreFileRefresher,
+    private val atomicAudioFileWriter: AtomicAudioFileWriter = AtomicAudioFileWriter()
 ) {
     @Suppress("ReturnCount", "LongMethod", "CyclomaticComplexMethod")
     private suspend fun safeModifyAudioFile(
@@ -61,118 +55,127 @@ class MetadataFileWriter @Inject constructor(
         val suffix = "${song.id}_${System.nanoTime()}.$extension"
         val originalFile = File(context.cacheDir, "muse_original_$suffix")
         val editedFile = File(context.cacheDir, "muse_edited_$suffix")
+        val physicalFile = File(song.filePath)
         val startedAt = System.currentTimeMillis()
-        try {
-            val copyStartedAt = System.currentTimeMillis()
-            val copyResult = copySongToFile(song, originalFile)
-            if (copyResult is OperationResult.Failure) {
-                MuseLog.e(
+        return atomicAudioFileWriter.withFileLock(physicalFile) {
+            try {
+                val copyStartedAt = System.currentTimeMillis()
+                val copyResult = copySongToFile(song, originalFile)
+                if (copyResult is OperationResult.Failure) {
+                    MuseLog.e(
+                        "MetadataFileWriter",
+                        "safeModifyAudioFile: failed to copy source to temp: ${copyResult.error} ${copyResult.message}"
+                    )
+                    return@withFileLock copyResult
+                }
+                MuseLog.d(
                     "MetadataFileWriter",
-                    "safeModifyAudioFile: failed to copy source to temp: ${copyResult.error} ${copyResult.message}"
+                    "safeModifyAudioFile: copied source bytes=${originalFile.length()} ms=${System.currentTimeMillis() - copyStartedAt}"
                 )
-                return copyResult
-            }
-            MuseLog.d(
-                "MetadataFileWriter",
-                "safeModifyAudioFile: copied source bytes=${originalFile.length()} ms=${System.currentTimeMillis() - copyStartedAt}"
-            )
-            val prepareStartedAt = System.currentTimeMillis()
-            val prepareResult = prepareEditedFile?.invoke(originalFile, editedFile)
-                ?: copyOriginalToEdited(originalFile, editedFile)
-            if (prepareResult is OperationResult.Failure) {
-                MuseLog.e(
+                val prepareStartedAt = System.currentTimeMillis()
+                val prepareResult = prepareEditedFile?.invoke(originalFile, editedFile)
+                    ?: copyOriginalToEdited(originalFile, editedFile)
+                if (prepareResult is OperationResult.Failure) {
+                    MuseLog.e(
+                        "MetadataFileWriter",
+                        "safeModifyAudioFile: failed to prepare edited temp file: ${prepareResult.error} ${prepareResult.message}"
+                    )
+                    return@withFileLock prepareResult
+                }
+                MuseLog.d(
                     "MetadataFileWriter",
-                    "safeModifyAudioFile: failed to prepare edited temp file: ${prepareResult.error} ${prepareResult.message}"
+                    "safeModifyAudioFile: prepared edited bytes=${editedFile.length()} ms=${System.currentTimeMillis() - prepareStartedAt}"
                 )
-                return prepareResult
-            }
-            MuseLog.d(
-                "MetadataFileWriter",
-                "safeModifyAudioFile: prepared edited bytes=${editedFile.length()} ms=${System.currentTimeMillis() - prepareStartedAt}"
-            )
-            val modifierStartedAt = System.currentTimeMillis()
-            val modifierResult = modifier(editedFile)
-            if (modifierResult is OperationResult.Failure) {
-                MuseLog.e(
+                val modifierStartedAt = System.currentTimeMillis()
+                val modifierResult = modifier(editedFile)
+                if (modifierResult is OperationResult.Failure) {
+                    MuseLog.e(
+                        "MetadataFileWriter",
+                        "safeModifyAudioFile: modifier failed to write tags to temp file: ${modifierResult.error}"
+                    )
+                    return@withFileLock modifierResult
+                }
+                MuseLog.d(
                     "MetadataFileWriter",
-                    "safeModifyAudioFile: modifier failed to write tags to temp file: ${modifierResult.error}"
+                    "safeModifyAudioFile: modifier completed ms=${System.currentTimeMillis() - modifierStartedAt}"
                 )
-                return modifierResult
-            }
-            MuseLog.d(
-                "MetadataFileWriter",
-                "safeModifyAudioFile: modifier completed ms=${System.currentTimeMillis() - modifierStartedAt}"
-            )
-            val validationStartedAt = System.currentTimeMillis()
-            when (val validationResult = verifyEditedAudioFile(originalFile, editedFile)) {
-                is OperationResult.Success -> Unit
-                is OperationResult.Failure -> return validationResult
-            }
-            MuseLog.d(
-                "MetadataFileWriter",
-                "safeModifyAudioFile: validation completed ms=${System.currentTimeMillis() - validationStartedAt}"
-            )
+                val validationStartedAt = System.currentTimeMillis()
+                when (val validationResult = verifyEditedAudioFile(originalFile, editedFile)) {
+                    is OperationResult.Success -> Unit
+                    is OperationResult.Failure -> return@withFileLock validationResult
+                }
+                MuseLog.d(
+                    "MetadataFileWriter",
+                    "safeModifyAudioFile: validation completed ms=${System.currentTimeMillis() - validationStartedAt}"
+                )
 
-            val physicalFile = File(song.filePath)
-            MuseLog.d(
-                "MetadataFileWriter",
-                "safeModifyAudioFile: physical exists=${physicalFile.exists()} canWrite=${physicalFile.canWrite()}"
-            )
+                MuseLog.d(
+                    "MetadataFileWriter",
+                    "safeModifyAudioFile: physical exists=${physicalFile.exists()} canWrite=${physicalFile.canWrite()}"
+                )
 
-            var lastResult: OperationResult<Unit>? = null
+                var lastResult: OperationResult<Unit>? = null
 
-            if (physicalFile.exists() && physicalFile.canWrite()) {
-                val physicalStartedAt = System.currentTimeMillis()
-                when (val physicalWrite = writePhysicalFileWithTimeout(physicalFile, editedFile, originalFile)) {
-                    is OperationResult.Success -> {
-                        MuseLog.d(
-                            "MetadataFileWriter",
-                            "safeModifyAudioFile: physical write succeeded ms=${System.currentTimeMillis() - physicalStartedAt}"
+                if (physicalFile.exists() && physicalFile.canWrite()) {
+                    val physicalStartedAt = System.currentTimeMillis()
+                    val timeoutMs = fileWriteTimeoutMs(editedFile.length())
+                    when (
+                        val physicalWrite = atomicAudioFileWriter.replaceAtomically(
+                            target = physicalFile,
+                            edited = editedFile,
+                            backup = originalFile,
+                            timeoutMs = timeoutMs
                         )
-                        return commitOrRollback(
-                            song = song,
-                            original = originalFile,
-                            physicalTarget = physicalFile,
-                            afterFileWrite = afterFileWrite
-                        )
-                    }
-                    is OperationResult.Failure -> {
-                        lastResult = physicalWrite
-                        MuseLog.d(
-                            "MetadataFileWriter",
-                            "safeModifyAudioFile: physical write failed, falling back: ${physicalWrite.message}"
-                        )
+                    ) {
+                        is OperationResult.Success -> {
+                            MuseLog.d(
+                                "MetadataFileWriter",
+                                "safeModifyAudioFile: physical write succeeded ms=${System.currentTimeMillis() - physicalStartedAt}"
+                            )
+                            return@withFileLock commitOrRollback(
+                                original = originalFile,
+                                physicalTarget = physicalFile,
+                                afterFileWrite = afterFileWrite
+                            )
+                        }
+                        is OperationResult.Failure -> {
+                            lastResult = physicalWrite
+                            MuseLog.d(
+                                "MetadataFileWriter",
+                                "safeModifyAudioFile: physical write failed, falling back: ${physicalWrite.message}"
+                            )
+                        }
                     }
                 }
-            }
 
-            return lastResult ?: when {
-                !physicalFile.exists() -> OperationResult.Failure(
-                    OperationError.NOT_FOUND,
-                    "Physical audio file does not exist"
+                lastResult ?: when {
+                    !physicalFile.exists() -> OperationResult.Failure(
+                        OperationError.NOT_FOUND,
+                        "Physical audio file does not exist"
+                    )
+                    !physicalFile.canWrite() -> OperationResult.Failure(
+                        OperationError.PERMISSION_DENIED,
+                        "Audio file is not writable; grant full file access"
+                    )
+                    else -> OperationResult.Failure(OperationError.IO, "Physical write failed")
+                }
+            } catch (e: SecurityException) {
+                MuseLog.e("MetadataFileWriter", "safeModifyAudioFile: permission denied", e)
+                OperationResult.Failure(OperationError.PERMISSION_DENIED, e.message)
+            } catch (e: IOException) {
+                MuseLog.e("MetadataFileWriter", "safeModifyAudioFile: IO error", e)
+                OperationResult.Failure(OperationError.IO, e.message)
+            } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
+                MuseLog.e("MetadataFileWriter", "safeModifyAudioFile: unexpected error/LinkageError", e)
+                OperationResult.Failure(OperationError.UNKNOWN, e.message)
+            } finally {
+                MuseLog.d(
+                    "MetadataFileWriter",
+                    "safeModifyAudioFile: finished totalMs=${System.currentTimeMillis() - startedAt}"
                 )
-                !physicalFile.canWrite() -> OperationResult.Failure(
-                    OperationError.PERMISSION_DENIED,
-                    "Audio file is not writable; grant full file access"
-                )
-                else -> OperationResult.Failure(OperationError.IO, "Physical write failed")
+                originalFile.delete()
+                editedFile.delete()
             }
-        } catch (e: SecurityException) {
-            MuseLog.e("MetadataFileWriter", "safeModifyAudioFile: permission denied", e)
-            return OperationResult.Failure(OperationError.PERMISSION_DENIED, e.message)
-        } catch (e: IOException) {
-            MuseLog.e("MetadataFileWriter", "safeModifyAudioFile: IO error", e)
-            return OperationResult.Failure(OperationError.IO, e.message)
-        } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
-            MuseLog.e("MetadataFileWriter", "safeModifyAudioFile: unexpected error/LinkageError", e)
-            return OperationResult.Failure(OperationError.UNKNOWN, e.message)
-        } finally {
-            MuseLog.d(
-                "MetadataFileWriter",
-                "safeModifyAudioFile: finished totalMs=${System.currentTimeMillis() - startedAt}"
-            )
-            originalFile.delete()
-            editedFile.delete()
         }
     }
 
@@ -303,62 +306,7 @@ class MetadataFileWriter @Inject constructor(
         return OperationResult.Failure(OperationError.IO, "Edited audio file failed validation")
     }
 
-    private fun writePhysicalFile(target: File, edited: File, original: File): OperationResult<Unit> {
-        return try {
-            edited.inputStream().use { input ->
-                target.outputStream().use { output -> input.copyTo(output, LARGE_FILE_BUFFER_SIZE) }
-            }
-            if (filesHaveSameContent(target, edited)) {
-                MuseLog.d("MetadataFileWriter", "safeModifyAudioFile: verified physical write")
-                OperationResult.Success(Unit)
-            } else {
-                restorePhysicalFile(target, original)
-                OperationResult.Failure(OperationError.IO, "Physical write verification failed")
-            }
-        } catch (e: SecurityException) {
-            MuseLog.w("MetadataFileWriter", "safeModifyAudioFile: physical write permission denied", e)
-            restorePhysicalFile(target, original)
-            OperationResult.Failure(OperationError.PERMISSION_DENIED, e.message)
-        } catch (e: Exception) {
-            MuseLog.w("MetadataFileWriter", "safeModifyAudioFile: physical write failed", e)
-            restorePhysicalFile(target, original)
-            OperationResult.Failure(OperationError.IO, e.message)
-        }
-    }
-
-    private suspend fun writePhysicalFileWithTimeout(target: File, edited: File, original: File): OperationResult<Unit> {
-        val timeoutMs = fileWriteTimeoutMs(edited.length())
-        return withContext(Dispatchers.IO) {
-            try {
-                withTimeout(timeoutMs) {
-                    runInterruptible {
-                        writePhysicalFile(target, edited, original)
-                    }
-                }
-            } catch (e: TimeoutCancellationException) {
-                MuseLog.e("MetadataFileWriter", "writePhysicalFileWithTimeout: timed out after ${timeoutMs}ms", e)
-                restorePhysicalFile(target, original)
-                OperationResult.Failure(OperationError.IO, "Physical write timed out")
-            } catch (e: InterruptedException) {
-                MuseLog.e("MetadataFileWriter", "writePhysicalFileWithTimeout: interrupted", e)
-                restorePhysicalFile(target, original)
-                OperationResult.Failure(OperationError.IO, e.message)
-            }
-        }
-    }
-
-    private fun restorePhysicalFile(target: File, original: File) {
-        try {
-            original.inputStream().use { input ->
-                target.outputStream().use { output -> input.copyTo(output, LARGE_FILE_BUFFER_SIZE) }
-            }
-        } catch (e: Exception) {
-            MuseLog.e("MetadataFileWriter", "safeModifyAudioFile: physical restore failed", e)
-        }
-    }
-
     private suspend fun commitOrRollback(
-        song: Song,
         original: File,
         physicalTarget: File?,
         afterFileWrite: suspend () -> OperationResult<Unit>
@@ -389,33 +337,9 @@ class MetadataFileWriter @Inject constructor(
         }
 
         if (physicalTarget != null && physicalTarget.exists()) {
-            restorePhysicalFile(physicalTarget, original)
+            atomicAudioFileWriter.restore(physicalTarget, original)
         }
         return commitResult
-    }
-
-    private fun filesHaveSameContent(actual: File, expected: File): Boolean {
-        if (actual.length() != expected.length()) return false
-        actual.inputStream().use { actualInput ->
-            expected.inputStream().use { expectedInput ->
-                return streamsHaveSameContent(actualInput, expectedInput)
-            }
-        }
-    }
-
-    @Suppress("ReturnCount")
-    private fun streamsHaveSameContent(actual: InputStream, expected: InputStream): Boolean {
-        val actualBuffer = ByteArray(LARGE_FILE_BUFFER_SIZE)
-        val expectedBuffer = ByteArray(LARGE_FILE_BUFFER_SIZE)
-        while (true) {
-            val actualCount = actual.read(actualBuffer)
-            val expectedCount = expected.read(expectedBuffer)
-            if (actualCount != expectedCount) return false
-            if (actualCount < 0) return true
-            for (index in 0 until actualCount) {
-                if (actualBuffer[index] != expectedBuffer[index]) return false
-            }
-        }
     }
 
     private fun isMp4Container(song: Song): Boolean {
@@ -487,7 +411,7 @@ class MetadataFileWriter @Inject constructor(
         )
 
         if (writeResult is OperationResult.Failure) return writeResult
-        return renameWrittenSong(song.copy(title = newTitle), newTitle, songDao, requireRename = true)
+        return finalizeWrittenSong(song.copy(title = newTitle), songDao)
     }
 
     suspend fun updateSongTags(
@@ -538,7 +462,7 @@ class MetadataFileWriter @Inject constructor(
         )
 
         if (writeResult is OperationResult.Failure) return writeResult
-        return renameWrittenSong(updated, title, songDao, requireRename = false)
+        return finalizeWrittenSong(updated, songDao)
     }
 
     suspend fun updateSongWithMetadata(song: Song, result: MetadataResult, songDao: SongDao): OperationResult<Song> {
@@ -588,30 +512,13 @@ class MetadataFileWriter @Inject constructor(
         )
 
         return when (writeResult) {
-            is OperationResult.Success -> renameWrittenSong(updated, updated.title, songDao, requireRename = false)
+            is OperationResult.Success -> finalizeWrittenSong(updated, songDao)
             is OperationResult.Failure -> writeResult
         }
     }
 
-    private suspend fun renameWrittenSong(song: Song, title: String, songDao: SongDao, requireRename: Boolean): OperationResult<Song> {
-        return when (val renameResult = renameFileToTitle(song, title)) {
-            is OperationResult.Success -> finalizeWrittenSong(song, renameResult.value, songDao)
-            is OperationResult.Failure -> {
-                if (requireRename) {
-                    renameResult
-                } else {
-                    MuseLog.w(
-                        "MetadataFileWriter",
-                        "renameWrittenSong: metadata was written but filename rename failed: ${renameResult.message}"
-                    )
-                    finalizeWrittenSong(song, song, songDao)
-                }
-            }
-        }
-    }
-
-    private suspend fun finalizeWrittenSong(original: Song, written: Song, songDao: SongDao): OperationResult<Song> {
-        val paths = listOf(original.filePath, written.filePath).filter(String::isNotBlank).distinct()
+    private suspend fun finalizeWrittenSong(written: Song, songDao: SongDao): OperationResult<Song> {
+        val paths = listOf(written.filePath).filter(String::isNotBlank).distinct()
         val scannedUris = mediaStoreFileRefresher.refresh(*paths.toTypedArray())
         val writtenFile = File(written.filePath)
         val refreshed = written.copy(
@@ -636,65 +543,6 @@ class MetadataFileWriter @Inject constructor(
             MuseLog.e("MetadataFileWriter", "finalizeWrittenSong: database update failed", e)
             OperationResult.Failure(OperationError.UNKNOWN, e.message)
         }
-    }
-
-    private suspend fun renameFileToTitle(song: Song, title: String): OperationResult<Song> {
-        val oldFile = File(song.filePath)
-        val safeTitle = sanitizeFileName(title)
-        if (safeTitle.isBlank()) return OperationResult.Success(song)
-
-        val extension = oldFile.extension.ifBlank { fileExtension(song.filePath) }
-        val newName = if (extension.isBlank()) safeTitle else "$safeTitle.$extension"
-        if (oldFile.name.equals(newName, ignoreCase = true)) return OperationResult.Success(song)
-
-        if (!oldFile.exists()) {
-            return OperationResult.Failure(OperationError.NOT_FOUND, "Physical file does not exist")
-        }
-
-        val parent = oldFile.parentFile ?: return OperationResult.Success(song)
-        val target = resolveRenameConflict(parent, newName, oldFile)
-
-        return try {
-            if (oldFile.renameTo(target)) {
-                val renamed = song.copy(
-                    filePath = target.absolutePath,
-                    uri = Uri.fromFile(target).toString()
-                )
-                OperationResult.Success(renamed)
-            } else {
-                OperationResult.Failure(OperationError.IO, "Physical renameTo failed")
-            }
-        } catch (e: SecurityException) {
-            MuseLog.e("MetadataFileWriter", "renameFileToTitle: permission denied", e)
-            OperationResult.Failure(OperationError.PERMISSION_DENIED, e.message)
-        } catch (e: IOException) {
-            MuseLog.e("MetadataFileWriter", "renameFileToTitle: IO failed", e)
-            OperationResult.Failure(OperationError.IO, e.message)
-        } catch (e: Exception) {
-            MuseLog.e("MetadataFileWriter", "renameFileToTitle: failed", e)
-            OperationResult.Failure(OperationError.UNKNOWN, e.message)
-        }
-    }
-
-    private fun sanitizeFileName(value: String): String {
-        return java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC)
-            .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-            .trim('.')
-            .take(MAX_FILENAME_BASE_LENGTH)
-    }
-
-    private fun resolveRenameConflict(parent: File, requestedName: String, currentFile: File): File {
-        val base = requestedName.substringBeforeLast('.', requestedName)
-        val ext = requestedName.substringAfterLast('.', "").takeIf { requestedName.contains('.') }?.let { ".$it" }.orEmpty()
-        var candidate = File(parent, "$base$ext")
-        var index = 1
-        while (candidate.exists() && candidate.absolutePath != currentFile.absolutePath) {
-            candidate = File(parent, "$base ($index)$ext")
-            index++
-        }
-        return candidate
     }
 
     /**
@@ -724,7 +572,6 @@ class MetadataFileWriter @Inject constructor(
         val SUPPORTED_AUDIO_EXTENSIONS = AudioFileSupport.supportedAudioExtensions
         val MP4_CONTAINER_EXTENSIONS = AudioFileSupport.mp4AudioContainerExtensions
         const val LARGE_FILE_BUFFER_SIZE = 4 * 1024 * 1024 // 4MB - optimized buffer
-        const val MAX_FILENAME_BASE_LENGTH = 120
         const val MIN_SIZE_FOR_TRUNCATION_CHECK = 4096L
         const val MAX_SAFE_SHRINK_RATIO = 4
         const val BASE_FILE_WRITE_TIMEOUT_MS = 60_000L

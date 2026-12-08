@@ -56,7 +56,7 @@ fun LibrarySearchBar(
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { onSearchQueryChange("") }) {
                         Icon(
-                            MuseIcons.Delete,
+                            MuseIcons.Close,
                             contentDescription = stringResource(R.string.action_clear),
                             tint = LocalContentColor.current
                         )

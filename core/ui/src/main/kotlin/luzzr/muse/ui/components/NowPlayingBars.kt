@@ -8,12 +8,19 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+
+private const val BAR_COUNT = 3
+private const val BAR_MIN_FRACTION = 0.35f
+private const val BAR_DYNAMIC_FRACTION = 0.65f
+private const val BAR_SPEED_1_MS = 700
+private const val BAR_SPEED_2_MS = 500
+private const val BAR_SPEED_3_MS = 620
 
 /**
  * Animated 3-bar equalizer indicator for the currently playing song.
@@ -27,51 +34,63 @@ import androidx.compose.ui.graphics.Color
 fun NowPlayingBars(color: Color, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val reduceMotion = LocalReduceMotion.current
     val animate = enabled && !reduceMotion
-    val speeds = listOf(700, 500, 620)
 
+    val phase0: State<Float>?
+    val phase1: State<Float>?
+    val phase2: State<Float>?
     if (animate) {
         val infinite = rememberInfiniteTransition(label = "eq_bars")
-        val phases = speeds.map { ms ->
-            infinite.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = ms, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "bar_$ms"
-            )
-        }
-
-        Canvas(modifier = modifier) {
-            val barCount = 3
-            val barWidthPx = size.width / (barCount * 2f - 1f)
-            phases.forEachIndexed { index, phase ->
-                val fraction = 0.35f + phase.value * 0.65f
-                val barHeight = size.height * fraction
-                val x = index * barWidthPx * 2f
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(x, size.height - barHeight),
-                    size = Size(barWidthPx, barHeight),
-                    cornerRadius = CornerRadius(barWidthPx / 2f)
-                )
-            }
-        }
+        phase0 = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = BAR_SPEED_1_MS, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_0"
+        )
+        phase1 = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = BAR_SPEED_2_MS, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_1"
+        )
+        phase2 = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = BAR_SPEED_3_MS, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "bar_2"
+        )
     } else {
-        Canvas(modifier = modifier) {
-            val barCount = 3
-            val barWidthPx = size.width / (barCount * 2f - 1f)
-            repeat(barCount) { index ->
-                val barHeight = size.height * 0.35f
-                val x = index * barWidthPx * 2f
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(x, size.height - barHeight),
-                    size = Size(barWidthPx, barHeight),
-                    cornerRadius = CornerRadius(barWidthPx / 2f)
-                )
+        phase0 = null
+        phase1 = null
+        phase2 = null
+    }
+
+    Canvas(modifier = modifier) {
+        val barWidthPx = size.width / (BAR_COUNT * 2f - 1f)
+        val radius = CornerRadius(barWidthPx / 2f)
+        for (index in 0 until BAR_COUNT) {
+            val phase = when (index) {
+                0 -> phase0?.value ?: 0f
+                1 -> phase1?.value ?: 0f
+                else -> phase2?.value ?: 0f
             }
+            val fraction = BAR_MIN_FRACTION + phase * BAR_DYNAMIC_FRACTION
+            val barHeight = size.height * fraction
+            val x = index * barWidthPx * 2f
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(x, size.height - barHeight),
+                size = Size(barWidthPx, barHeight),
+                cornerRadius = radius
+            )
         }
     }
 }

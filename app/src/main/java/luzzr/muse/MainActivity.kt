@@ -104,7 +104,7 @@ private fun MuseMain() {
         }
     }
 
-    // A media session is exempt from the Android 13 notification permission,
+    // [ATT-01] A media session is exempt from the Android 13 notification permission,
     // but HyperOS can still hide the foreground media card when the app's
     // notification permission was never requested. Ask at the first actual
     // playback start, once per Activity session, instead of interrupting the

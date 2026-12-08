@@ -7,7 +7,7 @@ import io.mockk.verify
 import luzzr.muse.domain.model.Song
 import luzzr.muse.domain.repository.SongRepository
 import luzzr.muse.media.PlaybackController
-import luzzr.muse.media.PlaybackServiceStarter
+import luzzr.muse.media.PlaybackRepeatMode
 import luzzr.muse.media.PlaybackState
 import org.junit.Before
 import org.junit.Test
@@ -23,13 +23,12 @@ class SessionRestoreManagerTest {
     private lateinit var manager: SessionRestoreManager
     private val songRepository: SongRepository = mockk(relaxed = true)
     private val playbackController: PlaybackController = mockk(relaxed = true)
-    private val playbackServiceStarter: PlaybackServiceStarter = mockk(relaxed = true)
     private val testDispatcher = StandardTestDispatcher()
     private val testScope = TestScope(testDispatcher)
 
     @Before
     fun setup() {
-        manager = SessionRestoreManager(songRepository, playbackController, playbackServiceStarter)
+        manager = SessionRestoreManager(songRepository, playbackController)
     }
 
     @Test
@@ -56,6 +55,7 @@ class SessionRestoreManagerTest {
         every { playbackController.getSavedPlaylistIds() } returns emptyList()
         manager.restoreIfNeeded()
         verify(exactly = 0) { playbackController.playSongs(any(), any(), any()) }
+        verify(exactly = 0) { playbackController.prepareRestoredSession(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -65,26 +65,35 @@ class SessionRestoreManagerTest {
         every { playbackController.getSavedPlaylistIds() } returns listOf(999L)
         every { playbackController.getSavedPlaybackInfo() } returns Pair(0, 0L)
         every { songRepository.songs } returns MutableStateFlow(emptyList())
-        coEvery { songRepository.loadFromDatabase() } returns emptyList()
+        coEvery { songRepository.loadFromDatabaseFast() } returns emptyList()
         manager.restoreIfNeeded()
         testDispatcher.scheduler.advanceUntilIdle()
         verify { playbackController.clearSavedSession() }
     }
 
     @Test
-    fun `restoreIfNeeded starts playback service when saved songs are restored`() = testScope.runTest {
+    fun `restoreIfNeeded prepares restored session silently without starting playback`() = testScope.runTest {
         val song = Song(id = 1L, title = "Song", artist = "Artist", uri = "content://song")
         every { playbackController.state } returns MutableStateFlow(PlaybackState())
         every { playbackController.hasSavedSession() } returns true
         every { playbackController.getSavedPlaylistIds() } returns listOf(1L)
-        every { playbackController.getSavedPlaybackInfo() } returns Pair(0, 0L)
-        every { playbackController.getSavedShuffleMode() } returns false
+        every { playbackController.getSavedPlaybackInfo() } returns Pair(0, 15_000L)
+        every { playbackController.getSavedShuffleMode() } returns true
+        every { playbackController.getSavedRepeatMode() } returns PlaybackRepeatMode.ONE
         every { songRepository.songs } returns MutableStateFlow(listOf(song))
 
         manager.restoreIfNeeded()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        verify { playbackServiceStarter.startForegroundService() }
-        verify { playbackController.playSongs(listOf(song), 0) }
+        verify {
+            playbackController.prepareRestoredSession(
+                songs = listOf(song),
+                startIndex = 0,
+                positionMs = 15_000L,
+                shuffleEnabled = true,
+                repeatMode = PlaybackRepeatMode.ONE
+            )
+        }
+        verify(exactly = 0) { playbackController.playSongs(any(), any(), any()) }
     }
 }

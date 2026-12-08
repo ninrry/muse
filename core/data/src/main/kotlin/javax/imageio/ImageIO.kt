@@ -5,6 +5,7 @@ import java.io.InputStream
 import javax.imageio.stream.ImageInputStream
 import javax.imageio.stream.ImageInputStreamImpl
 
+// [ATT-03] Minimal ImageIO stub backed by BitmapFactory so jaudiotagger does not crash on Android.
 class ImageIO private constructor() {
     companion object {
         @JvmStatic

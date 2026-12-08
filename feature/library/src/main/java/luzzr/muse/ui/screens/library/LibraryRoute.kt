@@ -16,12 +16,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +32,6 @@ import luzzr.muse.domain.model.Song
 import luzzr.muse.feature.library.R
 import luzzr.muse.ui.screens.library.components.LibraryContent
 import luzzr.muse.ui.screens.library.components.LibraryDetailPanel
-import luzzr.muse.ui.screens.library.components.LibrarySearchBar
 import luzzr.muse.ui.screens.library.components.LibraryTabs
 import luzzr.muse.ui.state.asString
 import luzzr.muse.ui.theme.AppSpacing
@@ -42,13 +40,23 @@ import luzzr.muse.ui.theme.currentWindowSize
 import kotlinx.coroutines.flow.collectLatest
 
 @Composable
-fun LibraryRoute(viewModel: LibraryViewModel, showSearch: Boolean, scaffoldPadding: PaddingValues, innerPadding: PaddingValues) {
+fun LibraryRoute(
+    viewModel: LibraryViewModel,
+    showSearch: Boolean,
+    scaffoldPadding: PaddingValues,
+    innerPadding: PaddingValues,
+    onSelectionModeChange: (Boolean) -> Unit = {}
+) {
     val songs by viewModel.songs.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
-    val albums by viewModel.albums.collectAsStateWithLifecycle()
-    val artists by viewModel.artists.collectAsStateWithLifecycle()
+    val filteredAlbums by viewModel.filteredAlbums.collectAsStateWithLifecycle()
+    val filteredArtists by viewModel.filteredArtists.collectAsStateWithLifecycle()
+    val albumDetail by viewModel.albumDetail.collectAsStateWithLifecycle()
+    val artistDetail by viewModel.artistDetail.collectAsStateWithLifecycle()
     val currentSortType by viewModel.sortType.collectAsStateWithLifecycle()
     val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
+    val isAudioPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Selection mode state
@@ -57,9 +65,16 @@ fun LibraryRoute(viewModel: LibraryViewModel, showSearch: Boolean, scaffoldPaddi
     val batchMessage by viewModel.batchMessage.collectAsStateWithLifecycle()
     val selectedSongIds by viewModel.selectedSongIds.collectAsStateWithLifecycle()
 
+    LaunchedEffect(isSelectionMode) {
+        onSelectionModeChange(isSelectionMode)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onSelectionModeChange(false) }
+    }
+
     var subTab by remember { mutableIntStateOf(0) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
+    val isSearching = searchQuery.isNotBlank()
 
     LaunchedEffect(viewModel, context) {
         viewModel.uiEffect.collectLatest { effect ->
@@ -107,6 +122,7 @@ fun LibraryRoute(viewModel: LibraryViewModel, showSearch: Boolean, scaffoldPaddi
                         .padding(bottom = innerPadding.calculateBottomPadding())
                 ) {
                     Column(modifier = Modifier.weight(0.4f).fillMaxSize()) {
+                        val activeSongs = if (isSearching) searchResults else songs
                         LibraryTabs(
                             selectedTab = subTab,
                             onTabSelected = { index ->
@@ -115,6 +131,10 @@ fun LibraryRoute(viewModel: LibraryViewModel, showSearch: Boolean, scaffoldPaddi
                             },
                             currentSortType = currentSortType,
                             onSortChange = viewModel::cycleSortType,
+                            songCount = activeSongs.size,
+                            searchQuery = searchQuery,
+                            onSearchQueryChange = viewModel::search,
+                            showSearch = showSearch,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(
@@ -125,21 +145,13 @@ fun LibraryRoute(viewModel: LibraryViewModel, showSearch: Boolean, scaffoldPaddi
                                 )
                         )
 
-                        LibrarySearchBar(
-                            searchQuery = searchQuery,
-                            onSearchQueryChange = {
-                                searchQuery = it
-                                if (subTab == 0) viewModel.search(it)
-                            },
-                            showSearch = true
-                        )
-
                         LibraryContent(
                             selectedTab = subTab,
-                            songs = if (searchQuery.isBlank()) songs else searchResults,
-                            albums = albums,
-                            artists = artists,
+                            songs = activeSongs,
+                            albums = filteredAlbums,
+                            artists = filteredArtists,
                             currentSongId = currentSong?.id,
+                            isAudioPlaying = isAudioPlaying,
                             onPlaySongs = viewModel::playSongs,
                             onShareSong = { shareSongFile(context, it) },
                             onSearchMetadata = viewModel::requestSearchMetadata,
@@ -158,10 +170,18 @@ fun LibraryRoute(viewModel: LibraryViewModel, showSearch: Boolean, scaffoldPaddi
                             onFetchLyricsForSelected = viewModel::fetchLyricsForSelected,
                             lyricsFetchProgress = lyricsFetchProgress,
                             sortType = currentSortType,
+                            isSearching = isSearching,
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    LibraryDetailPanel(modifier = Modifier.weight(0.6f))
+                    LibraryDetailPanel(
+                        albumDetail = albumDetail,
+                        artistDetail = artistDetail,
+                        currentSong = currentSong,
+                        onPlaySongs = viewModel::playSongs,
+                        onShuffleSongs = viewModel::playShuffled,
+                        modifier = Modifier.weight(0.6f)
+                    )
                 }
             }
             WindowSize.Compact -> {
@@ -170,20 +190,7 @@ fun LibraryRoute(viewModel: LibraryViewModel, showSearch: Boolean, scaffoldPaddi
                         .fillMaxSize()
                         .padding(bottom = scaffoldPadding.calculateBottomPadding())
                 ) {
-                    LibrarySearchBar(
-                        searchQuery = searchQuery,
-                        onSearchQueryChange = {
-                            searchQuery = it
-                            if (subTab == 0) viewModel.search(it)
-                        },
-                        showSearch = true,
-                        modifier = Modifier
-                            .statusBarsPadding()
-                            .padding(top = AppSpacing.xs)
-                    )
-
-                    Spacer(Modifier.height(AppSpacing.xs))
-
+                    val activeSongs = if (isSearching) searchResults else songs
                     LibraryTabs(
                         selectedTab = subTab,
                         onTabSelected = { index ->
@@ -192,19 +199,29 @@ fun LibraryRoute(viewModel: LibraryViewModel, showSearch: Boolean, scaffoldPaddi
                         },
                         currentSortType = currentSortType,
                         onSortChange = viewModel::cycleSortType,
+                        songCount = activeSongs.size,
+                        searchQuery = searchQuery,
+                        onSearchQueryChange = viewModel::search,
+                        showSearch = showSearch,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = luzzr.muse.ui.theme.MuseDimens.ScreenPaddingH)
+                            .statusBarsPadding()
+                            .padding(
+                                start = luzzr.muse.ui.theme.MuseDimens.ScreenPaddingH,
+                                end = luzzr.muse.ui.theme.MuseDimens.ScreenPaddingH,
+                                top = AppSpacing.xs
+                            )
                     )
 
                     Spacer(Modifier.height(AppSpacing.xxs))
 
                     LibraryContent(
                         selectedTab = subTab,
-                        songs = if (searchQuery.isBlank()) songs else searchResults,
-                        albums = albums,
-                        artists = artists,
+                        songs = activeSongs,
+                        albums = filteredAlbums,
+                        artists = filteredArtists,
                         currentSongId = currentSong?.id,
+                        isAudioPlaying = isAudioPlaying,
                         onPlaySongs = viewModel::playSongs,
                         onShareSong = { shareSongFile(context, it) },
                         onSearchMetadata = viewModel::requestSearchMetadata,
@@ -223,6 +240,7 @@ fun LibraryRoute(viewModel: LibraryViewModel, showSearch: Boolean, scaffoldPaddi
                         onFetchLyricsForSelected = viewModel::fetchLyricsForSelected,
                         lyricsFetchProgress = lyricsFetchProgress,
                         sortType = currentSortType,
+                        isSearching = isSearching,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -244,13 +262,7 @@ fun LibraryRoute(viewModel: LibraryViewModel, showSearch: Boolean, scaffoldPaddi
             playlists = playlists,
             selectedCount = if (isSelectionMode) selectedSongIds.size else 1,
             isBatchMode = isSelectionMode,
-            onDismiss = {
-                if (isSelectionMode) {
-                    viewModel.cancelAddToPlaylist()
-                } else {
-                    viewModel.cancelAddToPlaylist()
-                }
-            },
+            onDismiss = viewModel::cancelAddToPlaylist,
             onPlaylistSelected = { playlistId ->
                 if (isSelectionMode && selectedSongIds.isNotEmpty()) {
                     viewModel.addSelectedSongsToPlaylist(playlistId)
@@ -261,7 +273,10 @@ fun LibraryRoute(viewModel: LibraryViewModel, showSearch: Boolean, scaffoldPaddi
         )
     }
 
-    LibraryDialogs(viewModel)
+    LibraryDialogs(
+        viewModel = viewModel,
+        showDetailSheets = windowSize == WindowSize.Compact
+    )
 }
 
 private fun shareSongFile(context: Context, song: Song) {

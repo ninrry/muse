@@ -1,7 +1,5 @@
 package luzzr.muse.ui.screens.home
 
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -22,9 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -33,7 +28,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +62,7 @@ fun HomeScreen(
     isScanning: Boolean,
     scanProgress: Int,
     currentSong: Song?,
+    isAudioPlaying: Boolean = false,
     greeting: GreetingPeriod,
     innerPadding: PaddingValues = PaddingValues(),
     hasPermission: Boolean = true,
@@ -92,14 +87,34 @@ fun HomeScreen(
                 onScan = onScan
             )
         } else {
-            Column(
+            val displaySongs = dailyRecommendation.ifEmpty { songs.take(20) }
+            val greetingRes = when (greeting) {
+                GreetingPeriod.MORNING -> R.string.greeting_morning
+                GreetingPeriod.AFTERNOON -> R.string.greeting_afternoon
+                GreetingPeriod.EVENING -> R.string.greeting_evening
+            }
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .padding(top = AppSpacing.xs)
+                    .statusBarsPadding(),
+                contentPadding = PaddingValues(top = AppSpacing.xs, bottom = 160.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                // 歌单区域
-                if (playlists.isNotEmpty() || true) {
+                item(key = "home_greeting") {
+                    Text(
+                        text = stringResource(greetingRes),
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(
+                            horizontal = AppSpacing.md,
+                            vertical = AppSpacing.xs
+                        )
+                    )
+                }
+
+                item(key = "home_playlists") {
                     PlaylistSection(
                         playlists = playlists,
                         onPlaylistClick = onPlaylistClick,
@@ -107,19 +122,13 @@ fun HomeScreen(
                     )
                 }
 
-                val displaySongs = dailyRecommendation.ifEmpty { songs.take(20) }
                 if (displaySongs.isNotEmpty()) {
-                    SectionLabel(
-                        text = stringResource(R.string.home_daily_recommend),
-                        modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.xs)
-                    )
-                }
-
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 160.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
+                    item(key = "home_daily_label") {
+                        SectionLabel(
+                            text = stringResource(R.string.home_daily_recommend),
+                            modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.xs)
+                        )
+                    }
                     itemsIndexed(
                         items = displaySongs,
                         key = { _, song -> song.id }
@@ -138,6 +147,7 @@ fun HomeScreen(
                             SongListItem(
                                 song = song,
                                 isPlaying = currentSong?.id == song.id,
+                                isAudioPlaying = isAudioPlaying,
                                 onClick = { onPlaySong(song) },
                                 artworkSize = MuseDimens.ArtworkSizeMedium
                             )
@@ -355,13 +365,14 @@ private fun PlaylistSection(playlists: List<Playlist>, onPlaylistClick: (Long) -
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(64.dp)
+                                    .height(76.dp)
                                     .align(Alignment.BottomCenter)
                                     .background(
                                         Brush.verticalGradient(
                                             colors = listOf(
                                                 Color.Transparent,
-                                                MaterialTheme.colorScheme.scrim.copy(alpha = 0.38f)
+                                                Color.Black.copy(alpha = 0.25f),
+                                                Color.Black.copy(alpha = 0.62f)
                                             )
                                         )
                                     )
@@ -384,7 +395,7 @@ private fun PlaylistSection(playlists: List<Playlist>, onPlaylistClick: (Long) -
                                 Text(
                                     stringResource(R.string.playlist_songs, playlist.songCount),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.8f),
+                                    color = Color.White.copy(alpha = 0.88f),
                                     maxLines = 1
                                 )
                             }

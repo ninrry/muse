@@ -86,8 +86,8 @@ private val LightColorScheme = lightColorScheme(
     inverseSurface = LightInverseSurface,
     inverseOnSurface = LightInverseOnSurface,
     inversePrimary = LightInversePrimary,
-    surfaceDim = LightSurfaceContainerLowest,
-    surfaceBright = LightSurface,
+    surfaceDim = LightSurfaceDim,
+    surfaceBright = LightSurfaceContainerLowest,
     surfaceContainerLowest = LightSurfaceContainerLowest,
     surfaceContainerLow = LightSurfaceContainerLow,
     surfaceContainer = LightSurfaceContainer,
@@ -134,7 +134,7 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 /**
- * 全局无波纹 Indication：彻底禁用所有默认灰色矩形点击波纹，
+ * [ATT-02] 全局无波纹 Indication：彻底禁用所有默认灰色矩形点击波纹，
  * 保障圆角卡片、胶囊按钮等控件不会出现溢出边界的 ripple。
  */
 private class NoIndication : IndicationNodeFactory {

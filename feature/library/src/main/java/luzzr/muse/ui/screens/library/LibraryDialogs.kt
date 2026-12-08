@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,7 +32,7 @@ import luzzr.muse.ui.theme.AppSpacing
 import luzzr.muse.ui.theme.MuseIcons
 
 @Composable
-fun LibraryDialogs(viewModel: LibraryViewModel) {
+fun LibraryDialogs(viewModel: LibraryViewModel, showDetailSheets: Boolean = true) {
     val songToDelete by viewModel.songToDelete.collectAsStateWithLifecycle()
     val deleteError by viewModel.deleteError.collectAsStateWithLifecycle()
     val songToEdit by viewModel.songToEdit.collectAsStateWithLifecycle()
@@ -100,24 +99,26 @@ fun LibraryDialogs(viewModel: LibraryViewModel) {
         )
     }
 
-    albumDetail?.let { (album, albumSongs) ->
-        SongListSheet(
-            title = stringResource(R.string.library_album_title, album.title),
-            subtitle = stringResource(R.string.library_song_count, albumSongs.size),
-            songs = albumSongs,
-            onSongClick = { index -> viewModel.playSongs(albumSongs, index) },
-            onDismiss = { viewModel.dismissAlbumDetail() }
-        )
-    }
+    if (showDetailSheets) {
+        albumDetail?.let { (album, albumSongs) ->
+            SongListSheet(
+                title = stringResource(R.string.library_album_title, album.title),
+                subtitle = stringResource(R.string.library_song_count, albumSongs.size),
+                songs = albumSongs,
+                onSongClick = { index -> viewModel.playSongs(albumSongs, index) },
+                onDismiss = { viewModel.dismissAlbumDetail() }
+            )
+        }
 
-    artistDetail?.let { (artist, artistSongs) ->
-        SongListSheet(
-            title = stringResource(R.string.library_artist_title, artist.name),
-            subtitle = stringResource(R.string.library_song_count, artistSongs.size),
-            songs = artistSongs,
-            onSongClick = { index -> viewModel.playSongs(artistSongs, index) },
-            onDismiss = { viewModel.dismissArtistDetail() }
-        )
+        artistDetail?.let { (artist, artistSongs) ->
+            SongListSheet(
+                title = stringResource(R.string.library_artist_title, artist.name),
+                subtitle = stringResource(R.string.library_song_count, artistSongs.size),
+                songs = artistSongs,
+                onSongClick = { index -> viewModel.playSongs(artistSongs, index) },
+                onDismiss = { viewModel.dismissArtistDetail() }
+            )
+        }
     }
 }
 
@@ -149,7 +150,7 @@ fun AddToPlaylistDialog(
                     if (isBatchMode) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            "Long press on a song in the library to enter selection mode",
+                            stringResource(R.string.library_selection_mode_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
