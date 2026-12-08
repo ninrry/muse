@@ -180,6 +180,7 @@ class ReadAlongRepositoryImpl @Inject constructor(
             context.getSharedPreferences(PREFS_DEFAULT_SETTINGS, Context.MODE_PRIVATE)
         }.getOrNull()
         if (prefs == null) return@withContext ReadAlongSettings()
+        ensureThemeMigratedToSystem(prefs)
         ReadAlongSettings(
             fontScale = prefs.getFloat("font_scale", 1f).coerceIn(0.6f, 2.0f),
             lineHeightScale = prefs.getFloat("line_height_scale", 1.6f).coerceIn(1.1f, 2.6f),
@@ -195,7 +196,7 @@ class ReadAlongRepositoryImpl @Inject constructor(
                 ?: ReadAlongPagerMode.SCROLL,
             theme = prefs.getString("theme", null)
                 ?.let { name -> ReadAlongTheme.values().firstOrNull { it.name == name } }
-                ?: ReadAlongTheme.PAPER,
+                ?: ReadAlongTheme.SYSTEM,
             autoFollow = prefs.getBoolean("auto_follow", true),
             playbackSpeed = prefs.getFloat("playback_speed", 1f).coerceIn(0.5f, 3f)
         )
@@ -221,7 +222,31 @@ class ReadAlongRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getProgress(bookId: String): ReadAlongProgress = withContext(Dispatchers.IO) {
+        val prefs = runCatching {
+            context.getSharedPreferences(PREFS_DEFAULT_SETTINGS, Context.MODE_PRIVATE)
+        }.getOrNull()
+        ensureThemeMigratedToSystem(prefs)
         dao.getProgress(bookId)?.let(::toDomain) ?: ReadAlongProgress(bookId = bookId)
+    }
+
+    @Volatile
+    private var themeMigrationChecked = false
+
+    private suspend fun ensureThemeMigratedToSystem(prefs: android.content.SharedPreferences?) {
+        if (themeMigrationChecked) return
+        themeMigrationChecked = true
+        if (prefs == null || prefs.getBoolean("theme_migrated_v1_system", false)) return
+        runCatching {
+            if (prefs.getString("theme", null) == ReadAlongTheme.PAPER.name) {
+                prefs.edit { putString("theme", ReadAlongTheme.SYSTEM.name) }
+            }
+            dao.getAllProgressSync()
+                .filter { it.theme == ReadAlongTheme.PAPER.name }
+                .forEach { entity ->
+                    dao.saveProgress(entity.copy(theme = ReadAlongTheme.SYSTEM.name))
+                }
+            prefs.edit { putBoolean("theme_migrated_v1_system", true) }
+        }
     }
 
     override suspend fun saveProgress(progress: ReadAlongProgress) {

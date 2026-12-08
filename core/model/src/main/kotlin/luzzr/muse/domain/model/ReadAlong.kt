@@ -199,7 +199,7 @@ data class ReadAlongProgress(
     val fontWeight: ReadAlongFontWeight = ReadAlongFontWeight.REGULAR,
     val paragraphSpacing: Float = 1f,
     val pagerMode: ReadAlongPagerMode = ReadAlongPagerMode.SCROLL,
-    val theme: ReadAlongTheme = ReadAlongTheme.PAPER,
+    val theme: ReadAlongTheme = ReadAlongTheme.SYSTEM,
     val autoFollow: Boolean = true,
     val totalListenedMs: Long = 0L,
     val sessionStartMs: Long = 0L,
@@ -225,7 +225,7 @@ data class ReadAlongSettings(
     val fontWeight: ReadAlongFontWeight = ReadAlongFontWeight.REGULAR,
     val paragraphSpacing: Float = 1f,
     val pagerMode: ReadAlongPagerMode = ReadAlongPagerMode.SCROLL,
-    val theme: ReadAlongTheme = ReadAlongTheme.PAPER,
+    val theme: ReadAlongTheme = ReadAlongTheme.SYSTEM,
     val autoFollow: Boolean = true,
     val playbackSpeed: Float = 1f
 )
@@ -233,7 +233,7 @@ data class ReadAlongSettings(
 enum class ReadAlongFontFamily { BOOK, SERIF, SANS, MONO, SYSTEM }
 enum class ReadAlongFontWeight { REGULAR, MEDIUM, SEMIBOLD }
 enum class ReadAlongPagerMode { SCROLL, PAGED }
-enum class ReadAlongTheme { PAPER, SEPIA, NIGHT }
+enum class ReadAlongTheme { SYSTEM, PAPER, SEPIA, NIGHT }
 enum class ReadAlongAnnotationColor { YELLOW, GREEN, PINK, BLUE, UNDERLINE }
 
 /**

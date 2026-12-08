@@ -33,8 +33,19 @@ import luzzr.muse.domain.model.ReadAlongTheme
 import luzzr.muse.feature.audiobook.R
 import luzzr.muse.ui.components.MuseProgressSlider
 import luzzr.muse.ui.theme.AppSpacing
+import luzzr.muse.ui.theme.DarkBackground
+import luzzr.muse.ui.theme.DarkPrimary
+import luzzr.muse.ui.theme.DarkSurfaceContainer
+import luzzr.muse.ui.theme.LightBackground
+import luzzr.muse.ui.theme.LightPrimary
+import luzzr.muse.ui.theme.LightSurfaceContainerLow
+import luzzr.muse.ui.theme.LocalMuseDarkTheme
 import luzzr.muse.ui.theme.MuseIcons
 import luzzr.muse.ui.theme.MuseShapeTokens
+import luzzr.muse.ui.theme.OnDarkBackground
+import luzzr.muse.ui.theme.OnDarkSurfaceVariant
+import luzzr.muse.ui.theme.OnLightBackground
+import luzzr.muse.ui.theme.OnLightSurfaceVariant
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -46,13 +57,20 @@ internal data class ReadAlongChromePalette(
     val accent: Color
 )
 
-internal fun ReadAlongTheme.chromePalette(): ReadAlongChromePalette = when (this) {
-    ReadAlongTheme.PAPER -> ReadAlongChromePalette(
-        background = Color(0xFFF4F1EA),
-        surface = Color(0xFFEEE9DF),
-        content = Color(0xFF3E3A35),
-        secondary = Color(0xFF746B60),
-        accent = Color(0xFFA6805A)
+internal fun ReadAlongTheme.resolve(appDarkTheme: Boolean): ReadAlongTheme = when (this) {
+    ReadAlongTheme.SYSTEM -> if (appDarkTheme) ReadAlongTheme.NIGHT else ReadAlongTheme.PAPER
+    else -> this
+}
+
+internal fun ReadAlongTheme.isDark(appDarkTheme: Boolean): Boolean = resolve(appDarkTheme) == ReadAlongTheme.NIGHT
+
+internal fun ReadAlongTheme.chromePalette(appDarkTheme: Boolean = false): ReadAlongChromePalette = when (resolve(appDarkTheme)) {
+    ReadAlongTheme.PAPER, ReadAlongTheme.SYSTEM -> ReadAlongChromePalette(
+        background = LightBackground,
+        surface = LightSurfaceContainerLow,
+        content = OnLightBackground,
+        secondary = OnLightSurfaceVariant,
+        accent = LightPrimary
     )
     ReadAlongTheme.SEPIA -> ReadAlongChromePalette(
         background = Color(0xFFF1E6D0),
@@ -62,16 +80,19 @@ internal fun ReadAlongTheme.chromePalette(): ReadAlongChromePalette = when (this
         accent = Color(0xFF9B6E42)
     )
     ReadAlongTheme.NIGHT -> ReadAlongChromePalette(
-        background = Color(0xFF252321),
-        surface = Color(0xFF302D2A),
-        content = Color(0xFFE9E0D3),
-        secondary = Color(0xFFB7AA9A),
-        accent = Color(0xFFD8AF78)
+        background = DarkBackground,
+        surface = DarkSurfaceContainer,
+        content = OnDarkBackground,
+        secondary = OnDarkSurfaceVariant,
+        accent = DarkPrimary
     )
 }
 
 @Composable
-internal fun readerChromePalette(theme: ReadAlongTheme): ReadAlongChromePalette = remember(theme) { theme.chromePalette() }
+internal fun readerChromePalette(theme: ReadAlongTheme): ReadAlongChromePalette {
+    val appDarkTheme = LocalMuseDarkTheme.current
+    return remember(theme, appDarkTheme) { theme.chromePalette(appDarkTheme) }
+}
 
 @Composable
 internal fun ReadAlongControls(

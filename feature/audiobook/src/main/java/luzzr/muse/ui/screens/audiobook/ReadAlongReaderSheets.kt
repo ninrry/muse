@@ -138,8 +138,7 @@ internal fun ReaderSettingsSheet(
     onParagraphSpacing: (Float) -> Unit,
     onPagerMode: (ReadAlongPagerMode) -> Unit,
     onTheme: (ReadAlongTheme) -> Unit,
-    onAutoFollow: (Boolean) -> Unit,
-    onSpeed: (Float) -> Unit
+    onAutoFollow: (Boolean) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -228,18 +227,6 @@ internal fun ReaderSettingsSheet(
                 )
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(MuseIcons.Speed, contentDescription = null)
-            Spacer(Modifier.width(AppSpacing.xs))
-            Text(
-                stringResource(
-                    R.string.readalong_reader_settings_speed,
-                    state.settings.playbackSpeed.formatOneDecimal() + "x"
-                ),
-                style = MaterialTheme.typography.labelLarge
-            )
-        }
-        Slider(value = state.settings.playbackSpeed, onValueChange = onSpeed, valueRange = 0.5f..3f)
         FilterChip(
             selected = state.settings.autoFollow,
             onClick = { onAutoFollow(!state.settings.autoFollow) },
@@ -366,7 +353,12 @@ internal fun SleepTimerSheet(remainingMs: Long?, onPick: (SleepTimerMode) -> Uni
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AnnotationsSheet(annotations: List<ReadAlongAnnotation>, onDelete: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun AnnotationsSheet(
+    annotations: List<ReadAlongAnnotation>,
+    onPick: (ReadAlongAnnotation) -> Unit,
+    onDelete: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
     MuseBottomSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
@@ -385,7 +377,11 @@ internal fun AnnotationsSheet(annotations: List<ReadAlongAnnotation>, onDelete: 
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(annotations, key = { it.id }) { ann ->
-                        Surface(shape = MuseShapeTokens.Item, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Surface(
+                            onClick = { onPick(ann) },
+                            shape = MuseShapeTokens.Item,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
                             Column(modifier = Modifier.padding(AppSpacing.sm)) {
                                 Text("「${ann.quote}」", style = MaterialTheme.typography.bodyMedium, maxLines = 3)
                                 if (ann.note.isNotBlank()) {
@@ -463,7 +459,12 @@ internal fun BookmarksSheet(
 }
 
 @Composable
-internal fun AnnotationComposerDialog(range: IntRange, onConfirm: (ReadAlongAnnotationColor, String) -> Unit, onDismiss: () -> Unit) {
+internal fun AnnotationComposerDialog(
+    range: IntRange,
+    selectedQuote: String = "",
+    onConfirm: (ReadAlongAnnotationColor, String) -> Unit,
+    onDismiss: () -> Unit
+) {
     var color by remember { mutableStateOf(ReadAlongAnnotationColor.YELLOW) }
     var note by remember { mutableStateOf("") }
     MuseAlertDialog(
@@ -475,9 +476,12 @@ internal fun AnnotationComposerDialog(range: IntRange, onConfirm: (ReadAlongAnno
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
                 Text(
-                    "选区 ${range.first}-${range.last}",
+                    text = selectedQuote.takeIf { it.isNotBlank() }?.let { "「$it」" }
+                        ?: "选区 ${range.first}-${range.last}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -525,6 +529,7 @@ private fun fontWeightLabel(weight: ReadAlongFontWeight): String = when (weight)
 }
 
 private fun themeLabel(theme: ReadAlongTheme): String = when (theme) {
+    ReadAlongTheme.SYSTEM -> "跟随应用"
     ReadAlongTheme.PAPER -> "米纸"
     ReadAlongTheme.SEPIA -> "暖棕"
     ReadAlongTheme.NIGHT -> "夜间"

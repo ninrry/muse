@@ -56,3 +56,8 @@
 - **设计 -> 解决内容**：`AndroidManifest.xml` 移除 `androidx.work.WorkManagerInitializer`，改为 `MuseApp` 实现 `Configuration.Provider` 注入 `HiltWorkerFactory`；同时 `app/lint.xml` 忽略 AGP/Gradle/依赖升级提示，锁定 AGP `8.13.2` + API `36` + Hilt `2.58` 兼容线（AGP 9 存在已知冲突）-> 防止后台定时 Worker 注入失败崩溃及上游插件发布导致日常 Lint（`warningsAsErrors = true`）误阻断。
 - **逻辑定位**：`MuseApp.workManagerConfiguration`（`:app`）与 `app/lint.xml`。
 - **失效条件**：完成 AGP 9 + Hilt + API 36+ 全套工具链平滑迁移验证后移除对应锁版本忽略项。
+
+## `[ATT-12]` 有声书书架极简布局与 ZIP 单一导入约束
+- **设计 -> 解决内容**：`ReadAlongShelfRoute` 书架页保持极简纯粹，仅保留原有排序与书籍网格，以及永久占据第一格的高宽比 `0.5`「导入有声书」大卡片，不额外增加标题栏、筛选栏、统计卡片或其他常驻组件；导入弹窗仅保留「选择 `.readalong.zip` 书包」单一入口并限定 ZIP 文件 -> 符合用户对有声书书架的视觉克制偏好，避免冗余控件干扰书籍陈列与导入心智。
+- **逻辑定位**：`ReadAlongShelfRoute`、`ImportShelfCard` 与 `ImportChooserSheet`（`:feature:audiobook`）。
+- **失效条件**：用户明确要求扩展书架页信息架构或恢复文件夹导入入口。

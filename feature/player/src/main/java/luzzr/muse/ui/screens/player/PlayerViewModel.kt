@@ -67,6 +67,7 @@ class PlayerViewModel @Inject constructor(
     val lyricsLoading: StateFlow<Boolean> = lyricsHolder.lyricsLoading
     val lyricsError: StateFlow<UiText?> = lyricsHolder.lyricsError
     val lyricsOffsetMs: StateFlow<Long> = lyricsHolder.lyricsOffsetMs
+    val prosodyAlignmentEnabled: StateFlow<Boolean> = lyricsHolder.prosodyAlignmentEnabled
 
     data class LyricsSearchUi(
         val visible: Boolean = false,
@@ -96,6 +97,10 @@ class PlayerViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun setProsodyAlignmentEnabled(enabled: Boolean) {
+        lyricsHolder.setProsodyAlignmentEnabled(viewModelScope, enabled)
     }
 
     fun resetLyrics() {

@@ -20,8 +20,10 @@ interface PlayerLyricsController {
     val lyricsLoading: StateFlow<Boolean>
     val lyricsError: StateFlow<UiText?>
     val lyricsOffsetMs: StateFlow<Long>
+    val prosodyAlignmentEnabled: StateFlow<Boolean>
 
     fun bind(scope: CoroutineScope, progressFlow: StateFlow<Long>)
+    fun setProsodyAlignmentEnabled(scope: CoroutineScope, enabled: Boolean)
     suspend fun loadLyrics(song: Song)
     fun resetLyrics(scope: CoroutineScope, song: Song)
     fun adjustLyricsOffset(scope: CoroutineScope, songId: Long, deltaMs: Long)

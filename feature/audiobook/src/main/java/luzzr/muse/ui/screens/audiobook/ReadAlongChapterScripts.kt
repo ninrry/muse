@@ -127,12 +127,17 @@ internal fun buildSetupScript(
     settings: ReadAlongSettingsState,
     annotations: List<ReadAlongAnnotation>,
     jumpMode: Boolean,
-    reduceMotion: Boolean = false
+    reduceMotion: Boolean = false,
+    appDarkTheme: Boolean = false
 ): String {
-    val palette = when (settings.theme) {
-        ReadAlongTheme.PAPER -> "#F4F1EA|#3E3A35|#D9D0BF|#A6805A|rgba(166,128,90,0.22)|rgba(166,128,90,0.38)"
-        ReadAlongTheme.SEPIA -> "#F1E6D0|#4B4033|#D9C5A4|#9B6E42|rgba(155,110,66,0.22)|rgba(155,110,66,0.38)"
-        ReadAlongTheme.NIGHT -> "#252321|#E9E0D3|#4E4841|#D8AF78|rgba(216,175,120,0.20)|rgba(216,175,120,0.36)"
+    val resolvedTheme = settings.theme.resolve(appDarkTheme)
+    val palette = when (resolvedTheme) {
+        ReadAlongTheme.PAPER, ReadAlongTheme.SYSTEM ->
+            "#F5EFE1|#35281F|#D1C4B4|#765738|rgba(118,87,56,0.16)|rgba(118,87,56,0.34)"
+        ReadAlongTheme.SEPIA ->
+            "#F1E6D0|#4B4033|#D9C5A4|#9B6E42|rgba(155,110,66,0.20)|rgba(155,110,66,0.38)"
+        ReadAlongTheme.NIGHT ->
+            "#191714|#F3ECE4|#4E463D|#C6A078|rgba(198,160,120,0.18)|rgba(198,160,120,0.38)"
     }.split('|')
     val fontFamily = when (settings.fontFamily) {
         ReadAlongFontFamily.BOOK -> null
@@ -157,7 +162,7 @@ internal fun buildSetupScript(
           const style = document.createElement('style');
           style.id = 'muse-readalong-style';
           style.textContent = `
-${buildReaderCss(settings, palette, fontFamilyRule, fontWeight)}
+${buildReaderCss(settings, resolvedTheme, palette, fontFamilyRule, fontWeight, reduceMotion)}
           `;
           document.head.appendChild(style);
           const paged = ${settings.pagerMode == ReadAlongPagerMode.PAGED};
@@ -263,6 +268,7 @@ ${buildReaderCss(settings, palette, fontFamilyRule, fontWeight)}
           };
           window.__museJumpMode = $jumpMode;
           window.__musePaged = paged;
+          window.__museReduceMotion = $reduceMotion;
           if (!window.__museReadAlongClickInstalled) {
 ${buildReaderInteractionScript(scrollBehavior)}
           }
@@ -325,15 +331,38 @@ ${buildReaderInteractionScript(scrollBehavior)}
     """.trimIndent()
 }
 
-private fun buildReaderCss(settings: ReadAlongSettingsState, palette: List<String>, fontFamilyRule: String, fontWeight: Int): String = """
-    :root { color-scheme: ${if (settings.theme == ReadAlongTheme.NIGHT) "dark" else "light"}; }
+private fun buildReaderCss(
+    settings: ReadAlongSettingsState,
+    resolvedTheme: ReadAlongTheme,
+    palette: List<String>,
+    fontFamilyRule: String,
+    fontWeight: Int,
+    reduceMotion: Boolean
+): String {
+    val isNight = resolvedTheme == ReadAlongTheme.NIGHT
+    val transitionRule = if (reduceMotion) {
+        ""
+    } else {
+        "transition: background-color 260ms ease, color 260ms ease, font-size 180ms ease, line-height 180ms ease;"
+    }
+    val nightOverrides = if (isNight) {
+        """
+        body, p, div, span, li, blockquote, section, article { color: ${palette[1]} !important; background-color: transparent !important; }
+        img { filter: brightness(0.88) contrast(1.04); ${if (reduceMotion) "" else "transition: filter 260ms ease;"} }
+        """.trimIndent()
+    } else {
+        ""
+    }
+    return """
+    :root { color-scheme: ${if (isNight) "dark" else "light"}; }
     html, body { margin: 0; padding: 0; min-height: 100%; background: ${palette[0]}; color: ${palette[1]};
+      $transitionRule
       overflow-x: hidden;
       overflow-y: ${if (settings.pagerMode == ReadAlongPagerMode.PAGED) "hidden" else "auto"}; }
     html.muse-paged-root { overflow: hidden; }
     body { $fontFamilyRule
       font-size: ${settings.fontScale}em; line-height: ${settings.lineHeightScale};
-      font-weight: $fontWeight; letter-spacing: 0;
+      font-weight: $fontWeight; letter-spacing: 0.01em;
       padding: 72px 24px 128px; max-width: 760px; margin: 0 auto;
       word-break: break-word; text-rendering: optimizeLegibility;
       -webkit-font-smoothing: antialiased; }
@@ -345,22 +374,24 @@ private fun buildReaderCss(settings: ReadAlongSettingsState, palette: List<Strin
       padding: 72px 24px 128px; column-width: calc(100% - 48px); column-gap: 48px;
       column-fill: auto; overflow: visible; }
     p { margin: 0 0 ${settings.paragraphSpacing}em; text-align: justify; }
-    h1, h2, h3, h4 { color: ${palette[1]}; line-height: 1.3; margin: 1.4em 0 .7em; }
+    h1, h2, h3, h4 { color: ${palette[1]}; line-height: 1.35; margin: 1.4em 0 .7em; }
     img { max-width: 100%; height: auto; border-radius: 14px; }
-    a { color: ${palette[3]}; }
+    $nightOverrides
+    a { color: ${palette[3]} !important; }
     ::highlight(muse-sentence-active) { background-color: ${palette[4]}; color: inherit; }
     ::highlight(muse-unit-active) { background-color: ${palette[5]}; color: inherit; }
     #muse-highlight-overlay { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 2147483647; }
-    #muse-highlight-overlay .muse-sentence-rect { position: absolute; background: ${palette[4]}; border-radius: 6px; }
-    #muse-highlight-overlay .muse-unit-rect { position: absolute; background: ${palette[5]}; border-radius: 6px; }
+    #muse-highlight-overlay .muse-sentence-rect { position: absolute; background: ${palette[4]}; border-radius: 6px; ${if (reduceMotion) "" else "transition: opacity 160ms ease;"} }
+    #muse-highlight-overlay .muse-unit-rect { position: absolute; background: ${palette[5]}; border-radius: 6px; ${if (reduceMotion) "" else "transition: opacity 120ms ease;"} }
     [data-muse] { cursor: pointer; }
-    mark.muse-anno-yellow { background: rgba(255, 213, 79, 0.4); border-radius: 3px; padding: 0 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-    mark.muse-anno-green { background: rgba(129, 199, 132, 0.4); border-radius: 3px; padding: 0 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-    mark.muse-anno-pink { background: rgba(244, 143, 177, 0.4); border-radius: 3px; padding: 0 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-    mark.muse-anno-blue { background: rgba(100, 181, 246, 0.4); border-radius: 3px; padding: 0 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-    mark.muse-anno-underline { background: transparent; border-bottom: 2px solid ${palette[3]}; border-radius: 0; padding: 0; }
+    mark.muse-anno-yellow { background: rgba(255, 213, 79, ${if (isNight) "0.28" else "0.40"}) !important; border-radius: 3px; padding: 0 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    mark.muse-anno-green { background: rgba(129, 199, 132, ${if (isNight) "0.28" else "0.40"}) !important; border-radius: 3px; padding: 0 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    mark.muse-anno-pink { background: rgba(244, 143, 177, ${if (isNight) "0.28" else "0.40"}) !important; border-radius: 3px; padding: 0 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    mark.muse-anno-blue { background: rgba(100, 181, 246, ${if (isNight) "0.28" else "0.40"}) !important; border-radius: 3px; padding: 0 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    mark.muse-anno-underline { background: transparent !important; border-bottom: 2px solid ${palette[3]}; border-radius: 0; padding: 0; }
     ::selection { background: ${palette[2]}; }
-""".trimIndent().prependIndent("            ")
+    """.trimIndent().prependIndent("            ")
+}
 
 private fun buildReaderInteractionScript(scrollBehavior: String): String = """
     const pagedWidth = () => Math.max(
@@ -505,9 +536,18 @@ private fun buildReaderInteractionScript(scrollBehavior: String): String = """
       if (event.touches.length !== 1) return;
       const point = event.touches[0];
       if (longPressPoint && Math.hypot(point.clientX - longPressPoint.x, point.clientY - longPressPoint.y) > 18) clearLongPress();
-      if (!swipeStart || !window.__musePaged) return;
+      if (!swipeStart) return;
       const dx = point.clientX - swipeStart.x;
       const dy = point.clientY - swipeStart.y;
+      if (!window.__musePaged) {
+        if (Math.abs(dy) > 10) {
+          window.__museUserScrollCooldownUntil = Date.now() + 4500;
+          if (window.MuseReader && window.MuseReader.onUserScrollAway) {
+            window.MuseReader.onUserScrollAway(true);
+          }
+        }
+        return;
+      }
       if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) event.preventDefault();
     }, {passive: false});
     document.addEventListener('touchend', (event) => {
@@ -712,7 +752,7 @@ internal fun buildHighlightIndexScript(textIndex: ReadAlongTextIndex): String {
             clearCssHighlights();
             clearOverlay();
           };
-          const followRange = (range) => {
+          const followRange = (range, force) => {
             if (!range) return;
             const paged = root.classList.contains('muse-paged');
             if (paged) {
@@ -728,12 +768,21 @@ internal fun buildHighlightIndexScript(textIndex: ReadAlongTextIndex): String {
               }
               return;
             }
+            if (!force && window.__museUserScrollCooldownUntil && Date.now() < window.__museUserScrollCooldownUntil) {
+              if (window.MuseReader && window.MuseReader.onUserScrollAway) {
+                window.MuseReader.onUserScrollAway(true);
+              }
+              return;
+            }
+            if (window.MuseReader && window.MuseReader.onUserScrollAway) {
+              window.MuseReader.onUserScrollAway(false);
+            }
             const scroller = document.scrollingElement || document.documentElement;
             const rect = range.getBoundingClientRect();
             if (rect.width <= 0 || rect.height <= 0) return;
-            const target = Math.max(0, scroller.scrollTop + rect.top - window.innerHeight * 0.32);
+            const target = Math.max(0, scroller.scrollTop + rect.top - window.innerHeight * 0.34);
             if (Math.abs(scroller.scrollTop - target) > 1) {
-              scroller.scrollTo({ top: target, behavior: 'smooth' });
+              scroller.scrollTo({ top: target, behavior: window.__museReduceMotion ? 'auto' : 'smooth' });
             }
           };
           const applyHighlight = (unitIndex, sentenceIndex, autoFollow) => {
@@ -756,6 +805,13 @@ internal fun buildHighlightIndexScript(textIndex: ReadAlongTextIndex): String {
           window.__museReadAlongState = state;
           window.__museApplyHighlight = applyHighlight;
           window.__museClearHighlights = clearHighlights;
+          window.__museResumeFollow = () => {
+            window.__museUserScrollCooldownUntil = 0;
+            if (window.MuseReader && window.MuseReader.onUserScrollAway) {
+              window.MuseReader.onUserScrollAway(false);
+            }
+            followRange(activeSentenceRange || activeUnitRange, true);
+          };
           window.__museRefreshHighlightOverlay = () => {
             if (!supportsCustomHighlights()) drawHighlights();
           };

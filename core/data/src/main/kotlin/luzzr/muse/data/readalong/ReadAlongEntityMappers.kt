@@ -162,7 +162,7 @@ internal fun toDomain(entity: ReadAlongProgressEntity): ReadAlongProgress = Read
     pagerMode = runCatching { ReadAlongPagerMode.valueOf(entity.pagerMode) }
         .getOrDefault(ReadAlongPagerMode.SCROLL),
     theme = runCatching { ReadAlongTheme.valueOf(entity.theme) }
-        .getOrDefault(ReadAlongTheme.PAPER),
+        .getOrDefault(ReadAlongTheme.SYSTEM),
     autoFollow = entity.autoFollow,
     totalListenedMs = entity.totalListenedMs,
     sessionStartMs = entity.sessionStartMs,

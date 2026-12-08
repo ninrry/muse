@@ -60,6 +60,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import luzzr.muse.domain.model.ReadAlongBook
 import luzzr.muse.domain.model.ReadAlongBookSummary
+import luzzr.muse.domain.model.ReadAlongPagerMode
 import luzzr.muse.domain.model.ReadAlongProgress
 import luzzr.muse.domain.model.ReadAlongSortOrder
 import luzzr.muse.domain.model.ReadAlongSyncStatus
@@ -100,11 +101,6 @@ fun ReadAlongShelfRoute(
             val (name, mime) = queryDisplay(context, uri)
             viewModel.importPackage(uri, name, mime)
         }
-    }
-    val treePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) viewModel.importDocumentTree(uri)
     }
     val attachPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -188,16 +184,13 @@ fun ReadAlongShelfRoute(
         }
     }
 
+    // [ATT-12] Keep bookshelf minimalist: only import tile in slot 1 + book grid; ZIP-only import sheet.
     if (showImportChooser) {
         ImportChooserSheet(
             onDismiss = { showImportChooser = false },
             onPackage = {
                 showImportChooser = false
                 filePicker.launch(arrayOf("application/zip", "application/x-zip-compressed"))
-            },
-            onFolder = {
-                showImportChooser = false
-                treePicker.launch(null)
             }
         )
     }
@@ -302,12 +295,21 @@ private fun ImportShelfCard(enabled: Boolean, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "书包或文件夹",
+                    if (enabled) ".readalong.zip 书包" else stringResource(R.string.readalong_shelf_importing),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (!enabled) {
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(MuseShapeTokens.Pill)
+                    )
+                }
             }
         }
     }
@@ -433,7 +435,11 @@ private fun Cover(book: ReadAlongBook, modifier: Modifier = Modifier) {
 private fun shelfProgress(book: ReadAlongBook, progress: ReadAlongProgress?): Float {
     if (book.chapters.isEmpty()) return 0f
     val chapter = (progress?.chapterIndex ?: 0).coerceIn(0, book.chapters.lastIndex)
-    return ((chapter + (progress?.scrollProgress ?: 0f)) / book.chapters.size.toFloat()).coerceIn(0f, 1f)
+    val inChapter = when (progress?.pagerMode) {
+        ReadAlongPagerMode.PAGED -> progress.pageProgress
+        else -> progress?.scrollProgress ?: 0f
+    }
+    return ((chapter + inChapter) / book.chapters.size.toFloat()).coerceIn(0f, 1f)
 }
 
 @Composable
@@ -460,18 +466,17 @@ private fun ShelfMessage(message: String, error: Boolean, onDismiss: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ImportChooserSheet(onDismiss: () -> Unit, onPackage: () -> Unit, onFolder: () -> Unit) {
+private fun ImportChooserSheet(onDismiss: () -> Unit, onPackage: () -> Unit) {
     val packageInteraction = remember { MutableInteractionSource() }
-    val folderInteraction = remember { MutableInteractionSource() }
     MuseBottomSheet(onDismiss = onDismiss, title = "导入有声书") {
         Text(
-            "支持工作流生成的 .readalong.zip，也支持解压后的完整文件夹。",
+            "选择工作流生成的 .readalong.zip 同步书包。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(AppSpacing.sm))
         ListItem(
-            headlineContent = { Text("选择书包文件") },
+            headlineContent = { Text("选择 .readalong.zip 书包") },
             supportingContent = { Text("EPUB + manifest + alignment + audio") },
             leadingContent = { Icon(MuseIcons.Folder, null) },
             modifier = Modifier
@@ -483,20 +488,6 @@ private fun ImportChooserSheet(onDismiss: () -> Unit, onPackage: () -> Unit, onF
                     onLongClick = {}
                 )
                 .pressScale(packageInteraction)
-        )
-        ListItem(
-            headlineContent = { Text("选择完整文件夹") },
-            supportingContent = { Text("适合工作流输出目录，自动保留全部资源") },
-            leadingContent = { Icon(MuseIcons.Folder, null) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .combinedClickable(
-                    interactionSource = folderInteraction,
-                    indication = null,
-                    onClick = onFolder,
-                    onLongClick = {}
-                )
-                .pressScale(folderInteraction)
         )
     }
 }

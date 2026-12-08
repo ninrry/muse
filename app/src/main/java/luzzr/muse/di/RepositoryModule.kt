@@ -61,4 +61,8 @@ abstract class RepositoryModule {
     abstract fun bindAudioFileHealthCheckUseCase(
         impl: luzzr.muse.data.tag.AudioFileHealthCheckUseCaseImpl
     ): luzzr.muse.domain.healthcheck.AudioFileHealthCheckUseCase
+
+    @Binds
+    @Singleton
+    abstract fun bindLyricsWordAligner(impl: luzzr.muse.data.lyrics.HeuristicLyricsWordAligner): luzzr.muse.domain.lyrics.LyricsWordAligner
 }

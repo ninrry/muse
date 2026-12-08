@@ -86,6 +86,7 @@ fun PlayerScreen(
     lyricsLoading: Boolean,
     lyricsError: String?,
     lyricsOffsetMs: Long,
+    prosodyAlignmentEnabled: Boolean = true,
     sleepTimerMode: SleepTimerMode?,
     sleepTimerRemaining: Long?,
     showLyrics: Boolean,
@@ -109,6 +110,7 @@ fun PlayerScreen(
     onResetLyricsOffset: () -> Unit = {},
     onCommitLyricsOffset: () -> Unit = {},
     onSearchLyrics: () -> Unit = {},
+    onToggleProsodyAlignment: (Boolean) -> Unit = {},
     onPlaySongAtIndex: (Int) -> Unit = {},
     reduceMotion: Boolean = false
 ) {
@@ -365,6 +367,12 @@ fun PlayerScreen(
                     isCalibrationMode = true
                 }
             )
+            PlayerMoreSheetSwitchRow(
+                icon = MuseIcons.MusicNote,
+                label = stringResource(R.string.player_lyrics_prosody_align),
+                checked = prosodyAlignmentEnabled,
+                onCheckedChange = onToggleProsodyAlignment
+            )
             Spacer(Modifier.height(AppSpacing.sm))
         }
     }
@@ -493,6 +501,42 @@ private fun PlayerMoreSheetRow(icon: ImageVector, label: String, trailing: Strin
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+@Composable
+private fun PlayerMoreSheetSwitchRow(icon: ImageVector, label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = MuseDimens.TouchTarget)
+            .clip(MuseShapeTokens.Item)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = { onCheckedChange(!checked) }
+            )
+            .padding(horizontal = AppSpacing.xs, vertical = AppSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(AppSpacing.md))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        androidx.compose.material3.Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
     }
 }
 

@@ -34,6 +34,8 @@ class LyricsStateHolderTest {
     private val textNormalizer: TextNormalizer = mockk()
     private val metadataFileWriter: luzzr.muse.data.tag.MetadataFileWriter = mockk(relaxed = true)
     private val lyricsFileReader: LyricsFileReader = mockk()
+    private val lyricsWordAligner: luzzr.muse.domain.lyrics.LyricsWordAligner = mockk(relaxed = true)
+    private val appContext: android.content.Context = mockk(relaxed = true)
     private val mockUri = "content://test/song"
     private val testDispatcher = StandardTestDispatcher()
     private val testScope = TestScope(testDispatcher)
@@ -48,13 +50,16 @@ class LyricsStateHolderTest {
     @Before
     fun setup() {
         every { textNormalizer.toSimplified(any()) } answers { firstArg<String>() }
+        coEvery { lyricsWordAligner.align(any(), any()) } answers { secondArg() }
         holder = LyricsStateHolder(
             lyricsRepository = lyricsRepository,
             fetchLyricsUseCase = fetchLyricsUseCase,
             restoreLyricsCacheUseCase = restoreLyricsCacheUseCase,
             textNormalizer = textNormalizer,
             metadataFileWriter = metadataFileWriter,
-            lyricsFileReader = lyricsFileReader
+            lyricsFileReader = lyricsFileReader,
+            lyricsWordAligner = lyricsWordAligner,
+            context = appContext
         )
     }
 

@@ -80,4 +80,6 @@
     <string name="readalong_bookmarks_title">书签</string>
     <string name="readalong_bookmarks_add">添加书签</string>
     <string name="readalong_bookmarks_empty">还没有书签</string>
+    <string name="readalong_resume_follow">回到朗读位置</string>
+    <string name="readalong_more_sheet_title">阅读工具</string>
 </resources>

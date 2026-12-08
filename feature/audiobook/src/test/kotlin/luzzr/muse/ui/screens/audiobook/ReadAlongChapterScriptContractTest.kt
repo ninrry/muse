@@ -46,7 +46,7 @@ class ReadAlongChapterScriptContractTest {
         assertTrue(script.contains("window.__museSuppressNextTap"))
         assertTrue(script.contains("ResizeObserver"))
         assertTrue(script.contains("onPageBoundary"))
-        assertTrue(script.contains("rgba(166,128,90,0.22)"))
+        assertTrue(script.contains("rgba(118,87,56,0.16)"))
         assertFalse(script.contains("MuseReaderDiagnostics"))
         // Unconditional annotation cleanup happens even when annotation array is empty
         val cleanupIdx = script.indexOf("document.querySelectorAll('mark[data-muse-anno]').forEach(unwrapMuseNode)")
@@ -108,7 +108,30 @@ class ReadAlongChapterScriptContractTest {
         assertFalse(script.contains("span[data-muse-unit]"))
         assertTrue(script.contains("const wasAutoFollow = state.autoFollow"))
         assertTrue(script.contains("if (autoFollow && (!wasAutoFollow || previousSentence !== sentenceIndex))"))
+        assertTrue(script.contains("window.__museResumeFollow"))
+        assertTrue(script.contains("__museUserScrollCooldownUntil"))
         assertTrue(script.contains("rawOffsets"))
+    }
+
+    @Test
+    fun `system theme follows app dark mode palette`() {
+        val darkScript = buildSetupScript(
+            settings = ReadAlongSettingsState(theme = luzzr.muse.domain.model.ReadAlongTheme.SYSTEM),
+            annotations = emptyList(),
+            jumpMode = false,
+            appDarkTheme = true
+        )
+        val lightScript = buildSetupScript(
+            settings = ReadAlongSettingsState(theme = luzzr.muse.domain.model.ReadAlongTheme.SYSTEM),
+            annotations = emptyList(),
+            jumpMode = false,
+            appDarkTheme = false
+        )
+
+        assertTrue(darkScript.contains("#191714"))
+        assertTrue(darkScript.contains("color-scheme: dark"))
+        assertTrue(lightScript.contains("#F5EFE1"))
+        assertTrue(lightScript.contains("color-scheme: light"))
     }
 
     @Test

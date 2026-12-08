@@ -13,6 +13,7 @@ Muse 使用 Jetpack Compose 构建界面，以 Media3 驱动后台播放，并�
 
 | 版本 | 日期 | 下载 |
 | --- | --- | --- |
+| v1.6.0 | 2026-12-08 | [arm64 真机版](https://github.com/ninrry/muse/releases/download/v1.6.0/Muse_v1.6.0_arm64.apk) · [通用全架构版](https://github.com/ninrry/muse/releases/download/v1.6.0/Muse_v1.6.0_universal.apk) |
 | v1.5.1 | 2026-12-08 | [arm64 真机版](https://github.com/ninrry/muse/releases/download/v1.5.1/Muse_v1.5.1_arm64.apk) · [通用全架构版](https://github.com/ninrry/muse/releases/download/v1.5.1/Muse_v1.5.1_universal.apk) |
 | v1.5.0 | 2026-12-08 | [arm64 真机版](https://github.com/ninrry/muse/releases/download/v1.5.0/Muse_v1.5.0_arm64.apk) · [通用全架构版](https://github.com/ninrry/muse/releases/download/v1.5.0/Muse_v1.5.0_universal.apk) |
 | v1.4.2 | 2026-08-25 | [arm64 真机版](https://github.com/ninrry/muse/releases/download/v1.4.2/Muse_v1.4.2_arm64.apk) |
@@ -38,19 +39,19 @@ Muse 使用 Jetpack Compose 构建界面，以 Media3 驱动后台播放，并�
 - 从 QQ 音乐、网易云音乐、LRCLIB、酷狗音乐和酷我音乐搜索歌词（含 lyrics.ovh 兜底）
 - 自动匹配歌曲目录及常用歌词目录中的本地 LRC，并在歌名、歌手一致时优先使用
 - 支持从歌词操作面板手动选择 `.lrc` 文件，文件选择器会直接过滤其他格式
-- 支持普通 LRC、逐字歌词与卡拉 OK 填色
+- 支持普通 LRC、逐字歌词与卡拉 OK 填色，并为无逐字时间戳的行级歌词提供声学包络与语言韵律逐字修饰（可在播放器「更多」面板随时开关）
 - 手动调整歌词时间偏移，点击歌词跳转播放
 - 批量抓取曲库歌词
 
 ### ReadAlong 同步阅读
 
-- 导入 `.readalong.zip` 或完整 ReadAlong 文件夹
+- 导入 `.readalong.zip` 同步书包
 - 组合 EPUB 正文、章节音频和文字对齐时间轴
-- 播放时同步高亮当前文字，并自动跟随阅读位置
+- 播放时同步高亮当前文字，并支持智能防抢滚自动跟随与一键「回到朗读位置」
 - 支持章节切换、前后十秒、倍速播放和断点续听
-- 提供目录、全文搜索、书签、批注和阅读进度统计
-- 支持滚动/分页阅读模式
-- 可调整字体、字重、字号、行距、段距和阅读主题
+- 提供目录、全文搜索、书签、可跳转批注和阅读进度统计
+- 支持滚动/分页阅读模式与边缘羽化沉浸阅读
+- 默认跟随全软件深浅色主题，也支持手动切换米纸、暖棕、深夜主题及字体、字重、字号、行距、段距
 - 没有配套音频的章节仍可作为普通电子书阅读
 
 ## 支持的音频格式

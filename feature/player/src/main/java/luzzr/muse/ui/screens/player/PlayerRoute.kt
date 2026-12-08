@@ -42,6 +42,7 @@ fun PlayerRoute(
     val lyricsLoading by viewModel.lyricsLoading.collectAsStateWithLifecycle()
     val lyricsError by viewModel.lyricsError.collectAsStateWithLifecycle()
     val lyricsOffsetMs by viewModel.lyricsOffsetMs.collectAsStateWithLifecycle()
+    val prosodyAlignmentEnabled by viewModel.prosodyAlignmentEnabled.collectAsStateWithLifecycle()
     val lyricsSearch by viewModel.lyricsSearch.collectAsStateWithLifecycle()
 
     val sleepTimerMode by viewModel.sleepTimer.activeMode.collectAsStateWithLifecycle()
@@ -98,6 +99,7 @@ fun PlayerRoute(
         lyricsLoading = lyricsLoading,
         lyricsError = lyricsError?.asString(),
         lyricsOffsetMs = lyricsOffsetMs,
+        prosodyAlignmentEnabled = prosodyAlignmentEnabled,
         sleepTimerMode = sleepTimerMode,
         sleepTimerRemaining = sleepTimerRemaining,
         showLyrics = showLyrics,
@@ -120,6 +122,7 @@ fun PlayerRoute(
         onResetLyricsOffset = { viewModel.resetLyricsOffset() },
         onCommitLyricsOffset = { viewModel.commitLyricsOffset() },
         onSearchLyrics = { viewModel.searchLyrics() },
+        onToggleProsodyAlignment = { viewModel.setProsodyAlignmentEnabled(it) },
         onPlaySongAtIndex = { viewModel.playSongAtIndex(it) },
         reduceMotion = reduceMotion
     )

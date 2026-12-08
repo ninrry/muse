@@ -80,4 +80,5 @@
     <string name="lyrics_file_too_large">歌词文件不能超过 2 MB</string>
     <string name="lyrics_file_unreadable">无法读取所选歌词文件</string>
     <string name="lyrics_file_apply_failed">应用歌词文件失败</string>
+    <string name="player_lyrics_prosody_align">歌词韵律修饰</string>
 </resources>

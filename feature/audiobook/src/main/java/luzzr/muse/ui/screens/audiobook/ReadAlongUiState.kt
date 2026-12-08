@@ -46,7 +46,7 @@ data class ReadAlongSettingsState(
     val fontWeight: ReadAlongFontWeight = ReadAlongFontWeight.REGULAR,
     val paragraphSpacing: Float = 1f,
     val pagerMode: ReadAlongPagerMode = ReadAlongPagerMode.SCROLL,
-    val theme: ReadAlongTheme = ReadAlongTheme.PAPER,
+    val theme: ReadAlongTheme = ReadAlongTheme.SYSTEM,
     val autoFollow: Boolean = true,
     val playbackSpeed: Float = 1f
 )
@@ -101,16 +101,30 @@ internal fun estimateRemainingMinutes(
     positionMs: Long = progress.audioPositionMs,
     durationMs: Long = 0L
 ): Int? {
-    val totalChars = book?.chapters?.sumOf { it.sourceChars } ?: return null
+    val chapters = book?.chapters ?: return null
+    val totalChars = chapters.sumOf { it.sourceChars }
     if (totalChars <= 0) return null
-    val chapter = book.chapters.getOrNull(progress.chapterIndex) ?: return null
-    val remainingChars = chapter.sourceChars.coerceAtLeast(0)
-    val effective = durationMs.coerceAtLeast(chapter.audioDurationMs).coerceAtLeast(0L)
-    if (effective <= 0L || positionMs <= 0L) {
-        // crude estimate: 400 chars / min
-        return (remainingChars / 400).coerceAtLeast(0)
+    val currentIndex = progress.chapterIndex.coerceIn(0, chapters.lastIndex)
+    val chapter = chapters[currentIndex]
+    val subsequentChars = chapters.drop(currentIndex + 1).sumOf { it.sourceChars.coerceAtLeast(0) }
+    val chapterChars = chapter.sourceChars.coerceAtLeast(0)
+    val speed = progress.playbackSpeed.coerceIn(0.5f, 3.0f).toDouble()
+    val effectiveDuration = durationMs.coerceAtLeast(chapter.audioDurationMs).coerceAtLeast(0L)
+    val currentRemainingMs = if (effectiveDuration > 0L) {
+        (effectiveDuration - positionMs.coerceIn(0L, effectiveDuration)).toDouble() / speed
+    } else {
+        val ratio = if (progress.pagerMode == ReadAlongPagerMode.PAGED) {
+            progress.pageProgress.coerceIn(0f, 1f)
+        } else {
+            progress.scrollProgress.coerceIn(0f, 1f)
+        }
+        ((chapterChars * (1.0 - ratio)) / (400.0 * speed)) * 60_000.0
     }
-    val charsPerMs = chapter.sourceChars.toDouble() / effective.toDouble()
-    val remainingMs = ((remainingChars - positionMs * charsPerMs) / charsPerMs).coerceAtLeast(0.0)
-    return (remainingMs / 60_000.0).toInt().coerceAtLeast(0)
+    val subsequentDurationMs = chapters.drop(currentIndex + 1).sumOf { it.audioDurationMs.coerceAtLeast(0L) }
+    val subsequentRemainingMs = if (subsequentDurationMs > 0L) {
+        subsequentDurationMs.toDouble() / speed
+    } else {
+        (subsequentChars.toDouble() / (400.0 * speed)) * 60_000.0
+    }
+    return ((currentRemainingMs + subsequentRemainingMs) / 60_000.0).toInt().coerceAtLeast(0)
 }

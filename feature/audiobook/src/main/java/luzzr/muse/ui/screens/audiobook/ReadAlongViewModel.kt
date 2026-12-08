@@ -764,6 +764,15 @@ class ReadAlongViewModel private constructor(
         val book = state.book ?: return
         val chapter = state.chapterData?.chapter ?: return
         val now = System.currentTimeMillis()
+        val resolvedCharOffset = state.textIndex?.unitRanges
+            ?.getOrNull(state.activeUnitIndex)
+            ?.takeUnless { it.isEmpty() }
+            ?.first
+            ?: state.textIndex?.sentenceRanges
+                ?.getOrNull(state.activeSentenceIndex)
+                ?.takeUnless { it.isEmpty() }
+                ?.first
+            ?: 0
         viewModelScope.launch {
             runCatching {
                 repository.upsertBookmark(
@@ -773,11 +782,38 @@ class ReadAlongViewModel private constructor(
                         chapterId = chapter.id,
                         chapterHref = chapter.href,
                         label = label.ifBlank { chapter.title },
-                        charOffset = state.activeUnitIndex.coerceAtLeast(0),
+                        charOffset = resolvedCharOffset.coerceAtLeast(0),
                         audioPositionMs = state.playbackPositionMs,
                         createdAt = now
                     )
                 )
+            }
+        }
+    }
+
+    fun jumpToAnnotation(annotation: ReadAlongAnnotation) {
+        val book = _reader.value.book ?: return
+        val chapterIndex = book.chapters.indexOfFirst { chapter ->
+            chapter.id == annotation.chapterId || chapter.href == annotation.chapterHref
+        }
+        if (chapterIndex < 0) return
+        val targetStart = annotation.charStart.coerceAtLeast(0)
+        val targetEnd = annotation.charEnd.coerceAtLeast(targetStart + 1)
+        if (_reader.value.chapterData?.chapter?.index == chapterIndex && !_reader.value.isLoading) {
+            seekToTextRange(targetStart, targetEnd)
+            return
+        }
+        chapterLoadJob?.cancel()
+        sentencePlaybackJob?.cancel()
+        val wasPlaying = playback.state.value.isPlaying
+        if (playback.state.value.currentChapterId != null) {
+            playback.stop()
+        }
+        _reader.update { it.copy(isLoading = true, error = null) }
+        chapterLoadJob = viewModelScope.launch {
+            loadChapter(chapterIndex, autoPlay = wasPlaying, persist = true)
+            if (_reader.value.chapterData?.chapter?.index == chapterIndex) {
+                seekToTextRange(targetStart, targetEnd)
             }
         }
     }

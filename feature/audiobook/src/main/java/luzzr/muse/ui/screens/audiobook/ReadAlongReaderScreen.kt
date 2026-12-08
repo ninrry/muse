@@ -1,9 +1,12 @@
 package luzzr.muse.ui.screens.audiobook
 
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,17 +17,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,15 +39,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -62,6 +72,7 @@ import luzzr.muse.ui.animation.MotionReader
 import luzzr.muse.ui.components.LocalReduceMotion
 import luzzr.muse.ui.components.MuseBottomSheet
 import luzzr.muse.ui.theme.AppSpacing
+import luzzr.muse.ui.theme.LocalMuseDarkTheme
 import luzzr.muse.ui.theme.MuseIcons
 import luzzr.muse.ui.theme.MuseShapeTokens
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -132,6 +143,7 @@ fun ReadAlongRoute(bookId: String, innerPadding: PaddingValues, onBack: () -> Un
         onSpeed = viewModel::setPlaybackSpeed,
         onAddAnnotation = viewModel::addAnnotation,
         onDeleteAnnotation = viewModel::deleteAnnotation,
+        onJumpToAnnotation = viewModel::jumpToAnnotation,
         onAddBookmark = viewModel::addBookmark,
         onDeleteBookmark = viewModel::deleteBookmark,
         onSearch = { query -> viewModel.searchBook(bookId, query) },
@@ -173,6 +185,7 @@ private fun ReadAlongScreen(
     onSpeed: (Float) -> Unit,
     onAddAnnotation: (Int, Int, ReadAlongAnnotationColor, String) -> Unit,
     onDeleteAnnotation: (String) -> Unit,
+    onJumpToAnnotation: (ReadAlongAnnotation) -> Unit,
     onAddBookmark: (String) -> Unit,
     onDeleteBookmark: (String) -> Unit,
     onSearch: (String) -> Unit,
@@ -188,12 +201,21 @@ private fun ReadAlongScreen(
     var showMoreActions by remember { mutableStateOf(false) }
     var jumpMode by remember { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
+    var userScrolledAway by remember { mutableStateOf(false) }
+    var resumeFollowNonce by remember { mutableIntStateOf(0) }
     val pendingSelection = remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val pendingRange = pendingSelection.value?.let { it.first..it.second }
     val book = state.book
     val chapter = state.chapterData?.chapter
+    val appDarkTheme = LocalMuseDarkTheme.current
+    val readerIsDark = state.settings.theme.isDark(appDarkTheme)
     val chrome = readerChromePalette(state.settings.theme)
     val reduceMotion = LocalReduceMotion.current
+    ReaderSystemBarsSync(readerIsDark = readerIsDark, appDarkTheme = appDarkTheme)
+
+    LaunchedEffect(chapter?.id, state.isPlaying) {
+        if (!state.isPlaying) userScrolledAway = false
+    }
 
     val previousReadingIndex = chapter?.index?.let { current -> book?.previousReadingChapterIndex(current) }
     val nextReadingIndex = chapter?.index?.let { current -> book?.nextReadingChapterIndex(current) }
@@ -262,7 +284,18 @@ private fun ReadAlongScreen(
                             }
                         },
                         jumpMode = jumpMode,
+                        resumeFollowNonce = resumeFollowNonce,
+                        onUserScrollAway = { away -> userScrolledAway = away },
                         modifier = Modifier.fillMaxSize()
+                    )
+                    ReaderEdgeFeathering(
+                        chrome = chrome,
+                        chromeVisible = chromeVisible,
+                        chapterFraction = if (state.settings.pagerMode == ReadAlongPagerMode.PAGED) {
+                            state.progress.pageProgress
+                        } else {
+                            state.progress.scrollProgress
+                        }.coerceIn(0f, 1f)
                     )
                 }
                 else -> Box(
@@ -277,118 +310,37 @@ private fun ReadAlongScreen(
             }
         }
 
-        Column(
+        ReadAlongTopChrome(
+            bookTitle = book?.title ?: stringResource(R.string.readalong_reader_title),
+            chapterTitle = chapter?.title?.takeIf { it.isNotBlank() },
+            hasBook = book != null,
+            chrome = chrome,
+            chromeVisible = chromeVisible,
+            jumpMode = jumpMode,
+            reduceMotion = reduceMotion,
+            onBack = onBack,
+            onOpenToc = { showToc = true },
+            onOpenSettings = { showSettings = true },
+            onOpenMore = { showMoreActions = true },
+            onCloseJumpMode = { jumpMode = false },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-        ) {
-            AnimatedVisibility(
-                visible = chromeVisible,
-                enter = if (reduceMotion) EnterTransition.None else MotionReader.chromeEnter,
-                exit = if (reduceMotion) ExitTransition.None else MotionReader.chromeExit
-            ) {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(
-                                text = book?.title ?: stringResource(R.string.readalong_reader_title),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            chapter?.title?.takeIf { it.isNotBlank() }?.let {
-                                Text(
-                                    text = it,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = chrome.secondary
-                                )
-                            }
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(MuseIcons.ArrowBack, contentDescription = stringResource(R.string.readalong_action_back))
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { showToc = true }, enabled = book != null) {
-                            Icon(MuseIcons.Toc, contentDescription = stringResource(R.string.readalong_action_toc))
-                        }
-                        IconButton(onClick = { showSettings = true }) {
-                            Icon(MuseIcons.Settings, contentDescription = stringResource(R.string.readalong_action_settings))
-                        }
-                        Box {
-                            IconButton(onClick = { showMoreActions = true }, enabled = book != null) {
-                                Icon(MuseIcons.MoreVert, contentDescription = stringResource(R.string.readalong_action_more))
-                            }
-                            ReadAlongMoreMenu(
-                                expanded = showMoreActions,
-                                jumpMode = jumpMode,
-                                hasChapter = chapter != null,
-                                onDismiss = { showMoreActions = false },
-                                onSearch = { showSearch = true },
-                                onAddBookmark = { onAddBookmark("") },
-                                onShowAnnotations = { showAnnotations = true },
-                                onShowBookmarks = { showBookmarks = true },
-                                onToggleJumpMode = { jumpMode = !jumpMode }
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = chrome.background.copy(alpha = 0.94f),
-                        scrolledContainerColor = chrome.surface,
-                        navigationIconContentColor = chrome.content,
-                        titleContentColor = chrome.content,
-                        actionIconContentColor = chrome.content
-                    )
-                )
-            }
+        )
 
-            if (jumpMode) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.xs),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        shape = MuseShapeTokens.Pill,
-                        color = chrome.surface.copy(alpha = 0.96f),
-                        tonalElevation = 2.dp
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(
-                                start = AppSpacing.md,
-                                end = AppSpacing.xs,
-                                top = 4.dp,
-                                bottom = 4.dp
-                            ),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.readalong_jump_mode_banner),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = chrome.content
-                            )
-                            IconButton(
-                                onClick = { jumpMode = false },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    MuseIcons.Close,
-                                    contentDescription = stringResource(R.string.readalong_action_close_jump),
-                                    modifier = Modifier.size(16.dp),
-                                    tint = chrome.content
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        ResumeFollowPill(
+            visible = userScrolledAway && state.isPlaying && state.settings.autoFollow && !chromeVisible,
+            chrome = chrome,
+            reduceMotion = reduceMotion,
+            onClick = {
+                userScrolledAway = false
+                resumeFollowNonce += 1
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(bottom = AppSpacing.lg)
+        )
 
         AnimatedVisibility(
             visible = chromeVisible,
@@ -441,8 +393,7 @@ private fun ReadAlongScreen(
                 onParagraphSpacing = onParagraphSpacing,
                 onPagerMode = onPagerMode,
                 onTheme = onTheme,
-                onAutoFollow = onAutoFollow,
-                onSpeed = onSpeed
+                onAutoFollow = onAutoFollow
             )
         }
     }
@@ -467,8 +418,25 @@ private fun ReadAlongScreen(
     if (showAnnotations) {
         AnnotationsSheet(
             annotations = annotations,
+            onPick = {
+                showAnnotations = false
+                onJumpToAnnotation(it)
+            },
             onDelete = onDeleteAnnotation,
             onDismiss = { showAnnotations = false }
+        )
+    }
+
+    if (showMoreActions) {
+        ReadAlongMoreSheet(
+            jumpMode = jumpMode,
+            hasChapter = chapter != null,
+            onDismiss = { showMoreActions = false },
+            onSearch = { showSearch = true },
+            onAddBookmark = { onAddBookmark("") },
+            onShowAnnotations = { showAnnotations = true },
+            onShowBookmarks = { showBookmarks = true },
+            onToggleJumpMode = { jumpMode = !jumpMode }
         )
     }
 
@@ -500,8 +468,19 @@ private fun ReadAlongScreen(
     }
 
     pendingRange?.let { range ->
+        val selectedQuote = remember(range, state.textIndex) {
+            val plain = state.textIndex?.plainText.orEmpty()
+            if (plain.isEmpty()) {
+                ""
+            } else {
+                val s = range.first.coerceIn(0, plain.length)
+                val e = (range.last + 1).coerceIn(s, plain.length)
+                plain.substring(s, e).trim()
+            }
+        }
         AnnotationComposerDialog(
             range = range,
+            selectedQuote = selectedQuote,
             onConfirm = { color, note ->
                 onAddAnnotation(range.first, range.last + 1, color, note)
                 pendingSelection.value = null
@@ -512,8 +491,208 @@ private fun ReadAlongScreen(
 }
 
 @Composable
-private fun ReadAlongMoreMenu(
-    expanded: Boolean,
+private fun ReaderSystemBarsSync(readerIsDark: Boolean, appDarkTheme: Boolean) {
+    val context = LocalContext.current
+    DisposableEffect(readerIsDark, appDarkTheme, context) {
+        val window = (context as? Activity)?.window
+        if (window != null) {
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = !readerIsDark
+                isAppearanceLightNavigationBars = !readerIsDark
+            }
+        }
+        onDispose {
+            if (window != null) {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !appDarkTheme
+                    isAppearanceLightNavigationBars = !appDarkTheme
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.ReaderEdgeFeathering(
+    chrome: ReadAlongChromePalette,
+    chromeVisible: Boolean,
+    chapterFraction: Float
+) {
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .height(36.dp)
+            .background(Brush.verticalGradient(colors = listOf(chrome.background, Color.Transparent)))
+    )
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .height(52.dp)
+            .background(Brush.verticalGradient(colors = listOf(Color.Transparent, chrome.background)))
+    )
+    if (!chromeVisible) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .fillMaxWidth(chapterFraction)
+                .height(2.dp)
+                .background(chrome.accent.copy(alpha = 0.65f))
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReadAlongTopChrome(
+    bookTitle: String,
+    chapterTitle: String?,
+    hasBook: Boolean,
+    chrome: ReadAlongChromePalette,
+    chromeVisible: Boolean,
+    jumpMode: Boolean,
+    reduceMotion: Boolean,
+    onBack: () -> Unit,
+    onOpenToc: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenMore: () -> Unit,
+    onCloseJumpMode: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = if (reduceMotion) EnterTransition.None else MotionReader.chromeEnter,
+            exit = if (reduceMotion) ExitTransition.None else MotionReader.chromeExit
+        ) {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = bookTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        chapterTitle?.let {
+                            Text(
+                                text = it,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = chrome.secondary
+                            )
+                        }
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(MuseIcons.ArrowBack, contentDescription = stringResource(R.string.readalong_action_back))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenToc, enabled = hasBook) {
+                        Icon(MuseIcons.Toc, contentDescription = stringResource(R.string.readalong_action_toc))
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(MuseIcons.Settings, contentDescription = stringResource(R.string.readalong_action_settings))
+                    }
+                    IconButton(onClick = onOpenMore, enabled = hasBook) {
+                        Icon(MuseIcons.MoreVert, contentDescription = stringResource(R.string.readalong_action_more))
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = chrome.background.copy(alpha = 0.94f),
+                    scrolledContainerColor = chrome.surface,
+                    navigationIconContentColor = chrome.content,
+                    titleContentColor = chrome.content,
+                    actionIconContentColor = chrome.content
+                )
+            )
+        }
+        if (jumpMode) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.xs),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = MuseShapeTokens.Pill,
+                    color = chrome.surface.copy(alpha = 0.96f),
+                    tonalElevation = 2.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = AppSpacing.md, end = AppSpacing.xs, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.readalong_jump_mode_banner),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = chrome.content
+                        )
+                        IconButton(onClick = onCloseJumpMode, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                MuseIcons.Close,
+                                contentDescription = stringResource(R.string.readalong_action_close_jump),
+                                modifier = Modifier.size(16.dp),
+                                tint = chrome.content
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResumeFollowPill(
+    visible: Boolean,
+    chrome: ReadAlongChromePalette,
+    reduceMotion: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reduceMotion) EnterTransition.None else fadeIn(),
+        exit = if (reduceMotion) ExitTransition.None else fadeOut(),
+        modifier = modifier
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = MuseShapeTokens.Pill,
+            color = chrome.surface.copy(alpha = 0.96f),
+            shadowElevation = 4.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = AppSpacing.md, vertical = AppSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    MuseIcons.GraphicEq,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = chrome.accent
+                )
+                Spacer(Modifier.width(AppSpacing.xs))
+                Text(
+                    text = stringResource(R.string.readalong_resume_follow),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = chrome.content
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReadAlongMoreSheet(
     jumpMode: Boolean,
     hasChapter: Boolean,
     onDismiss: () -> Unit,
@@ -523,55 +702,94 @@ private fun ReadAlongMoreMenu(
     onShowBookmarks: () -> Unit,
     onToggleJumpMode: () -> Unit
 ) {
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss
+    MuseBottomSheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.readalong_more_sheet_title)
     ) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.readalong_reader_search_hint)) },
-            onClick = {
-                onDismiss()
-                onSearch()
-            }
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.readalong_bookmarks_add)) },
-            onClick = {
-                onDismiss()
-                onAddBookmark()
-            }
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.readalong_annotations_title)) },
-            onClick = {
-                onDismiss()
-                onShowAnnotations()
-            }
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.readalong_bookmarks_title)) },
-            onClick = {
-                onDismiss()
-                onShowBookmarks()
-            }
-        )
-        DropdownMenuItem(
-            text = {
-                Text(
-                    stringResource(
-                        if (jumpMode) {
-                            R.string.readalong_action_close_jump
-                        } else {
-                            R.string.readalong_action_jump_text
-                        }
-                    )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = AppSpacing.sm, vertical = AppSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Surface(
+                onClick = {
+                    onDismiss()
+                    onSearch()
+                },
+                shape = MuseShapeTokens.Item,
+                color = Color.Transparent
+            ) {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.readalong_reader_search_hint)) },
+                    leadingContent = { Icon(MuseIcons.Search, contentDescription = null) }
                 )
-            },
-            enabled = hasChapter,
-            onClick = {
-                onDismiss()
-                onToggleJumpMode()
             }
-        )
+            Surface(
+                onClick = {
+                    onDismiss()
+                    onAddBookmark()
+                },
+                shape = MuseShapeTokens.Item,
+                color = Color.Transparent
+            ) {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.readalong_bookmarks_add)) },
+                    leadingContent = { Icon(MuseIcons.BookmarkAdd, contentDescription = null) }
+                )
+            }
+            Surface(
+                onClick = {
+                    onDismiss()
+                    onShowBookmarks()
+                },
+                shape = MuseShapeTokens.Item,
+                color = Color.Transparent
+            ) {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.readalong_bookmarks_title)) },
+                    leadingContent = { Icon(MuseIcons.Book, contentDescription = null) }
+                )
+            }
+            Surface(
+                onClick = {
+                    onDismiss()
+                    onShowAnnotations()
+                },
+                shape = MuseShapeTokens.Item,
+                color = Color.Transparent
+            ) {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.readalong_annotations_title)) },
+                    leadingContent = { Icon(MuseIcons.Edit, contentDescription = null) }
+                )
+            }
+            if (hasChapter) {
+                Surface(
+                    onClick = {
+                        onDismiss()
+                        onToggleJumpMode()
+                    },
+                    shape = MuseShapeTokens.Item,
+                    color = if (jumpMode) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+                ) {
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                stringResource(
+                                    if (jumpMode) {
+                                        R.string.readalong_action_close_jump
+                                    } else {
+                                        R.string.readalong_action_jump_text
+                                    }
+                                )
+                            )
+                        },
+                        leadingContent = { Icon(MuseIcons.GraphicEq, contentDescription = null) }
+                    )
+                }
+            }
+        }
     }
 }

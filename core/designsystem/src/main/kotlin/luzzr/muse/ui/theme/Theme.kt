@@ -16,6 +16,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -145,6 +146,8 @@ private class NoIndication : IndicationNodeFactory {
 
 private class NoIndicationNode : Modifier.Node()
 
+val LocalMuseDarkTheme = staticCompositionLocalOf { false }
+
 @Composable
 fun MuseTheme(darkTheme: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean = false, content: @Composable () -> Unit) {
     val colorScheme = when {
@@ -162,7 +165,8 @@ fun MuseTheme(darkTheme: Boolean = isSystemInDarkTheme(), dynamicColor: Boolean 
     val noIndication = remember { NoIndication() }
     CompositionLocalProvider(
         LocalIndication provides noIndication,
-        LocalRippleConfiguration provides null
+        LocalRippleConfiguration provides null,
+        LocalMuseDarkTheme provides darkTheme
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

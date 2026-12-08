@@ -26,6 +26,7 @@ import luzzr.muse.domain.model.ReadAlongChapterData
 import luzzr.muse.domain.model.ReadAlongPagerMode
 import luzzr.muse.domain.model.ReadAlongTextIndex
 import luzzr.muse.ui.components.LocalReduceMotion
+import luzzr.muse.ui.theme.LocalMuseDarkTheme
 import java.io.File
 
 /**
@@ -61,19 +62,23 @@ fun ReadAlongChapterView(
     modifier: Modifier = Modifier,
     targetFragment: String? = null,
     onFragmentConsumed: () -> Unit = {},
-    onPageBoundary: (Int) -> Unit = {}
+    onPageBoundary: (Int) -> Unit = {},
+    resumeFollowNonce: Int = 0,
+    onUserScrollAway: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val readerSettings = settings
     val followActiveText = shouldFollowActiveText(settings.autoFollow, isPlaying)
     val reduceMotion = LocalReduceMotion.current
+    val appDarkTheme = LocalMuseDarkTheme.current
     val currentOnScrollProgress by rememberUpdatedState(onScrollProgress)
     val currentOnPageProgress by rememberUpdatedState(onPageProgress)
     val currentOnReaderTap by rememberUpdatedState(onReaderTap)
     val currentOnSeekToSentence by rememberUpdatedState(onSeekToSentence)
     val currentOnLongPressSelection by rememberUpdatedState(onLongPressSelection)
     val currentOnPageBoundary by rememberUpdatedState(onPageBoundary)
+    val currentOnUserScrollAway by rememberUpdatedState(onUserScrollAway)
     val interceptor = remember(packageRoot) { ReadAlongAssetInterceptor(File(packageRoot)) }
     val chapterAnnotations = remember(annotations, chapterData.chapter.id, chapterData.chapter.href) {
         annotations.filter {
@@ -151,6 +156,11 @@ fun ReadAlongChapterView(
                     fun onPageBoundary(delta: Int) {
                         mainHandler.post { currentOnPageBoundary(delta) }
                     }
+
+                    @JavascriptInterface
+                    fun onUserScrollAway(away: Boolean) {
+                        mainHandler.post { currentOnUserScrollAway(away) }
+                    }
                 },
                 "MuseReader"
             )
@@ -177,10 +187,10 @@ fun ReadAlongChapterView(
         }
     }
 
-    LaunchedEffect(pageReady, readerSettings, chapterAnnotations, jumpMode) {
+    LaunchedEffect(pageReady, readerSettings, chapterAnnotations, jumpMode, appDarkTheme, reduceMotion) {
         if (pageReady) {
             webView.evaluateJavascript(
-                buildSetupScript(readerSettings, chapterAnnotations, jumpMode, reduceMotion),
+                buildSetupScript(readerSettings, chapterAnnotations, jumpMode, reduceMotion, appDarkTheme),
                 null
             )
         }
@@ -214,11 +224,17 @@ fun ReadAlongChapterView(
         }
     }
 
-    LaunchedEffect(pageReady, readerSettings, chapterData.chapter.href) {
+    LaunchedEffect(pageReady, readerSettings.pagerMode, chapterData.chapter.href) {
         if (pageReady) {
             val paged = readerSettings.pagerMode == ReadAlongPagerMode.PAGED
             val progress = if (paged) pageProgress else scrollProgress
             webView.evaluateJavascript(buildRestoreScrollScript(progress, paged), null)
+        }
+    }
+
+    LaunchedEffect(pageReady, resumeFollowNonce) {
+        if (pageReady && resumeFollowNonce > 0) {
+            webView.evaluateJavascript("window.__museResumeFollow && window.__museResumeFollow();", null)
         }
     }
 

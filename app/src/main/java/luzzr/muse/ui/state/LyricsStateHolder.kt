@@ -1,5 +1,8 @@
 package luzzr.muse.ui.state
 
+import android.content.Context
+import androidx.core.content.edit
+import dagger.hilt.android.qualifiers.ApplicationContext
 import luzzr.muse.R
 import luzzr.muse.core.log.MuseLog
 import luzzr.muse.data.tag.MetadataFileWriter
@@ -8,6 +11,7 @@ import luzzr.muse.domain.lyrics.LrcSerializer
 import luzzr.muse.domain.lyrics.LyricsFileReadResult
 import luzzr.muse.domain.lyrics.LyricsFileReader
 import luzzr.muse.domain.lyrics.LyricsTimeline
+import luzzr.muse.domain.lyrics.LyricsWordAligner
 import luzzr.muse.domain.model.LrcLine
 import luzzr.muse.domain.model.LyricsResult
 import luzzr.muse.domain.model.Song
@@ -35,11 +39,20 @@ class LyricsStateHolder @Inject constructor(
     private val restoreLyricsCacheUseCase: RestoreLyricsCacheUseCase,
     private val textNormalizer: TextNormalizer,
     private val metadataFileWriter: MetadataFileWriter,
-    private val lyricsFileReader: LyricsFileReader
+    private val lyricsFileReader: LyricsFileReader,
+    private val lyricsWordAligner: LyricsWordAligner,
+    @ApplicationContext private val context: Context
 ) : PlayerLyricsController {
+
+    private val prefs by lazy {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
     @Volatile
     private var currentSong: Song? = null
+
+    @Volatile
+    private var rawSyncedLines: List<LrcLine> = emptyList()
 
     private val _lyrics = MutableStateFlow<List<LrcLine>>(emptyList())
     override val lyrics: StateFlow<List<LrcLine>> = _lyrics.asStateFlow()
@@ -62,13 +75,21 @@ class LyricsStateHolder @Inject constructor(
     private val _lyricsOffsetMs = MutableStateFlow(0L)
     override val lyricsOffsetMs: StateFlow<Long> = _lyricsOffsetMs.asStateFlow()
 
+    private val _prosodyAlignmentEnabled = MutableStateFlow(
+        runCatching { prefs.getBoolean(KEY_PROSODY_ALIGN, true) }.getOrDefault(true)
+    )
+    override val prosodyAlignmentEnabled: StateFlow<Boolean> = _prosodyAlignmentEnabled.asStateFlow()
+
+    private var boundScope: CoroutineScope? = null
     private var bindJob: kotlinx.coroutines.Job? = null
+    private var alignJob: kotlinx.coroutines.Job? = null
     private var offsetPersistJob: kotlinx.coroutines.Job? = null
 
     @Volatile
     private var loadGeneration = 0L
 
     override fun bind(scope: CoroutineScope, progressFlow: StateFlow<Long>) {
+        boundScope = scope
         bindJob?.cancel()
         bindJob = scope.launch {
             kotlinx.coroutines.flow.combine(progressFlow, _lyricsOffsetMs) { progressMs, offsetMs ->
@@ -85,6 +106,21 @@ class LyricsStateHolder @Inject constructor(
                     _currentLyricLine.value = lineIndex
                 }
             }
+        }
+    }
+
+    override fun setProsodyAlignmentEnabled(scope: CoroutineScope, enabled: Boolean) {
+        if (_prosodyAlignmentEnabled.value == enabled) return
+        _prosodyAlignmentEnabled.value = enabled
+        runCatching { prefs.edit { putBoolean(KEY_PROSODY_ALIGN, enabled) } }
+        val base = rawSyncedLines
+        if (base.isEmpty()) return
+        if (!enabled) {
+            alignJob?.cancel()
+            applyTimelineImmediate(base)
+        } else {
+            val song = currentSong ?: return
+            scheduleProsodyAlignment(scope, song, base, loadGeneration)
         }
     }
 
@@ -355,7 +391,8 @@ class LyricsStateHolder @Inject constructor(
      * visible to other players.
      */
     private fun bakeCorrectionToSong(scope: CoroutineScope, song: Song) {
-        val lines = _lyrics.value
+        // Always serialize original (non-heuristic) lines so heuristic estimates are never baked into tags.
+        val lines = rawSyncedLines.ifEmpty { _lyrics.value }
         if (lines.isEmpty()) return
         val offset = _lyricsOffsetMs.value
         // Shift line and word timestamps together. Serializing the original
@@ -373,24 +410,64 @@ class LyricsStateHolder @Inject constructor(
     }
 
     private fun beginLoad(): Long {
+        alignJob?.cancel()
         loadGeneration += 1L
         return loadGeneration
     }
 
     private fun isCurrentLoad(generation: Long): Boolean = loadGeneration == generation
 
-    private fun updateTimeline(lines: List<LrcLine>) {
+    private fun applyTimelineImmediate(lines: List<LrcLine>) {
         lyricsTimeline = LyricsTimeline(lines)
         _lyrics.value = lyricsTimeline.lines
     }
 
+    private fun updateTimeline(lines: List<LrcLine>) {
+        alignJob?.cancel()
+        val normalized = LyricsTimeline(lines).lines
+        rawSyncedLines = normalized
+        applyTimelineImmediate(normalized)
+        val song = currentSong
+        val scope = boundScope
+        if (_prosodyAlignmentEnabled.value &&
+            song != null &&
+            scope != null &&
+            normalized.any { it.words.isNullOrEmpty() }
+        ) {
+            scheduleProsodyAlignment(scope, song, normalized, loadGeneration)
+        }
+    }
+
+    private fun scheduleProsodyAlignment(scope: CoroutineScope, song: Song, baseLines: List<LrcLine>, generation: Long) {
+        alignJob?.cancel()
+        alignJob = scope.launch {
+            try {
+                val aligned = lyricsWordAligner.align(song, baseLines)
+                if (isCurrentLoad(generation) && _prosodyAlignmentEnabled.value && aligned.isNotEmpty()) {
+                    applyTimelineImmediate(aligned)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                MuseLog.w("LyricsStateHolder", "Prosody alignment skipped", e)
+            }
+        }
+    }
+
     private fun clearState() {
-        updateTimeline(emptyList())
+        alignJob?.cancel()
+        rawSyncedLines = emptyList()
+        applyTimelineImmediate(emptyList())
         _currentLyricLine.value = -1
         _positionMs.value = 0L
         _lyricsError.value = null
         _lyricsOffsetMs.value = 0L
         _lyricsLoading.value = false
         currentSong = null
+    }
+
+    companion object {
+        private const val PREFS_NAME = "muse_lyrics_prefs"
+        private const val KEY_PROSODY_ALIGN = "prosody_alignment_enabled"
     }
 }
