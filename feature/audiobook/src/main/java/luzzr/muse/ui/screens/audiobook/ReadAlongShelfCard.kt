@@ -193,7 +193,7 @@ fun ReadAlongShelfRoute(
             onDismiss = { showImportChooser = false },
             onPackage = {
                 showImportChooser = false
-                filePicker.launch(arrayOf("*/*"))
+                filePicker.launch(arrayOf("application/zip", "application/x-zip-compressed"))
             },
             onFolder = {
                 showImportChooser = false

@@ -129,6 +129,7 @@ fun PlayerScreen(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             topBar = {
                 PlayerTopBar(
                     showLyrics = showLyrics,

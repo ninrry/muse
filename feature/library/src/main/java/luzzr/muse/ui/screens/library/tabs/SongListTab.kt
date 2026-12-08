@@ -154,7 +154,7 @@ fun SongListTab(
                 contentPadding = PaddingValues(
                     start = AppSpacing.xs,
                     end = if (alphabetEnabled) AppSpacing.xs + 44.dp else AppSpacing.xs,
-                    top = AppSpacing.xxxs,
+                    top = AppSpacing.sm,
                     bottom = if (isSelectionMode) AppSpacing.md else 160.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.xxxs)

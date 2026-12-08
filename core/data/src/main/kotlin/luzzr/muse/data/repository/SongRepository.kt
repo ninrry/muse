@@ -140,7 +140,8 @@ class SongRepositoryImpl @Inject constructor(
             val startTime = System.currentTimeMillis()
             val songList = mutableListOf<Song>()
             val selection = "(${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.IS_MUSIC} IS NULL) AND " +
-                "(${MediaStore.Audio.Media.MIME_TYPE} IS NULL OR ${MediaStore.Audio.Media.MIME_TYPE} NOT LIKE 'video/%')"
+                "(${MediaStore.Audio.Media.MIME_TYPE} IS NULL OR ${MediaStore.Audio.Media.MIME_TYPE} NOT LIKE 'video/%') AND " +
+                "(${MediaStore.Audio.Media.DURATION} >= ${MediaStoreScanner.MIN_SONG_DURATION_MS})"
             val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
             var anyQuerySucceeded = false
             var permissionDenied = false
@@ -355,6 +356,7 @@ class SongRepositoryImpl @Inject constructor(
 
             val id = (path.hashCode().toLong() and 0x7FFFFFFF_FFFFFFFFL).let { if (it == 0L) 1L else it }
             val duration = getAudioDurationMs(file)
+            if (duration < MediaStoreScanner.MIN_SONG_DURATION_MS) return null
 
             Song(
                 id = id,
@@ -405,7 +407,10 @@ class SongRepositoryImpl @Inject constructor(
         if (!coverDir.exists()) {
             coverDir.mkdirs()
         }
-        val audioRows = list.filter { AudioFileSupport.isSupportedAudioPath(it.filePath) }
+        val audioRows = list.filter {
+            AudioFileSupport.isSupportedAudioPath(it.filePath) &&
+                it.duration >= MediaStoreScanner.MIN_SONG_DURATION_MS
+        }
         val dbMap = stored.associateBy { it.id }
         val restored = audioRows.map { song ->
             val dbSong = dbMap[song.id]?.toEntity()

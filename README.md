@@ -13,6 +13,7 @@ Muse 使用 Jetpack Compose 构建界面，以 Media3 驱动后台播放，并�
 
 | 版本 | 日期 | 下载 |
 | --- | --- | --- |
+| v1.5.1 | 2026-12-08 | [arm64 真机版](https://github.com/ninrry/muse/releases/download/v1.5.1/Muse_v1.5.1_arm64.apk) · [通用全架构版](https://github.com/ninrry/muse/releases/download/v1.5.1/Muse_v1.5.1_universal.apk) |
 | v1.5.0 | 2026-12-08 | [arm64 真机版](https://github.com/ninrry/muse/releases/download/v1.5.0/Muse_v1.5.0_arm64.apk) · [通用全架构版](https://github.com/ninrry/muse/releases/download/v1.5.0/Muse_v1.5.0_universal.apk) |
 | v1.4.2 | 2026-08-25 | [arm64 真机版](https://github.com/ninrry/muse/releases/download/v1.4.2/Muse_v1.4.2_arm64.apk) |
 
@@ -205,6 +206,13 @@ gradle connectedDebugAndroidTest
 - Muse 不附带音乐、有声书或 ReadAlong 内容，相关文件需由用户自行准备
 
 ## 版本历史
+
+### v1.5.1（2026-12-08）
+
+- **歌词页真全屏沉浸**：改用 `CompositingStrategy.Offscreen` + `BlendMode.DstIn` 透明边缘羽化，消除歌词上下纯色遮罩导致的三段式背景分区，全屏氛围光晕无断点贯通
+- **修复深色模式播控对比度**：显式指定播放页 `Scaffold` `contentColor` 及时间/切歌按钮颜色，修复深色模式下底部时间与上一曲/下一曲图标变黑的问题
+- **曲库顶部渐隐与短音频过滤**：曲库列表顶部增加 `24.dp` 平滑虚化过渡消除硬截断；媒体库扫描与加载自动过滤时长低于 2 分钟（`< 120s`）的短音频
+- **关于页与有声书导入修复**：关于页版本号改为动态读取安装包真实 `versionName`；有声书导入文件选择器收紧为仅显示 `.zip` 文件
 
 ### v1.5.0（2026-12-08）
 

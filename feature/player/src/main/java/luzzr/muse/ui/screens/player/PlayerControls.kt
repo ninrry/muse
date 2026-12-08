@@ -143,11 +143,13 @@ fun PlaybackControls(
         ) {
             Text(
                 formatTime(displayedProgress),
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 formatTime(duration),
-                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -218,6 +220,7 @@ fun PlaybackControls(
                 Icon(
                     MuseIcons.SkipPrevious,
                     contentDescription = stringResource(R.string.player_prev),
+                    tint = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.size(MuseDimens.ArtworkSizeSmall)
                 )
             }
@@ -262,6 +265,7 @@ fun PlaybackControls(
                 Icon(
                     MuseIcons.SkipNext,
                     contentDescription = stringResource(R.string.player_next),
+                    tint = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.size(MuseDimens.ArtworkSizeSmall)
                 )
             }

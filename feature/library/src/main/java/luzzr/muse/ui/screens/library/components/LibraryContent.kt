@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,70 +91,86 @@ fun LibraryContent(
     isSearching: Boolean = false
 ) {
     val reduceMotion = LocalReduceMotion.current
-    AnimatedContent(
-        targetState = selectedTab,
-        modifier = modifier,
-        transitionSpec = if (reduceMotion) {
-            { EnterTransition.None togetherWith ExitTransition.None }
-        } else {
-            {
-                val enterMs = MotionDuration.medium2
-                val exitMs = MotionDuration.medium1
-                if (targetState > initialState) {
-                    (
-                        slideInHorizontally(
-                            initialOffsetX = { it / 4 },
-                            animationSpec = tween(enterMs, easing = MotionEasing.emphasizedDecelerate)
-                        ) + fadeIn(tween(enterMs))
-                        ).togetherWith(
-                        slideOutHorizontally(
-                            targetOffsetX = { -it / 5 },
-                            animationSpec = tween(exitMs, easing = MotionEasing.accelerate)
-                        ) + fadeOut(tween(exitMs))
-                    )
-                } else {
-                    (
-                        slideInHorizontally(
-                            initialOffsetX = { -it / 4 },
-                            animationSpec = tween(enterMs, easing = MotionEasing.emphasizedDecelerate)
-                        ) + fadeIn(tween(enterMs))
-                        ).togetherWith(
-                        slideOutHorizontally(
-                            targetOffsetX = { it / 5 },
-                            animationSpec = tween(exitMs, easing = MotionEasing.accelerate)
-                        ) + fadeOut(tween(exitMs))
-                    )
+    val bgColor = MaterialTheme.colorScheme.background
+    Box(modifier = modifier) {
+        AnimatedContent(
+            targetState = selectedTab,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = if (reduceMotion) {
+                { EnterTransition.None togetherWith ExitTransition.None }
+            } else {
+                {
+                    val enterMs = MotionDuration.medium2
+                    val exitMs = MotionDuration.medium1
+                    if (targetState > initialState) {
+                        (
+                            slideInHorizontally(
+                                initialOffsetX = { it / 4 },
+                                animationSpec = tween(enterMs, easing = MotionEasing.emphasizedDecelerate)
+                            ) + fadeIn(tween(enterMs))
+                            ).togetherWith(
+                            slideOutHorizontally(
+                                targetOffsetX = { -it / 5 },
+                                animationSpec = tween(exitMs, easing = MotionEasing.accelerate)
+                            ) + fadeOut(tween(exitMs))
+                        )
+                    } else {
+                        (
+                            slideInHorizontally(
+                                initialOffsetX = { -it / 4 },
+                                animationSpec = tween(enterMs, easing = MotionEasing.emphasizedDecelerate)
+                            ) + fadeIn(tween(enterMs))
+                            ).togetherWith(
+                            slideOutHorizontally(
+                                targetOffsetX = { it / 5 },
+                                animationSpec = tween(exitMs, easing = MotionEasing.accelerate)
+                            ) + fadeOut(tween(exitMs))
+                        )
+                    }
                 }
+            },
+            label = "tab_content"
+        ) { tab ->
+            when (tab) {
+                0 -> SongListTab(
+                    songs = songs,
+                    currentSongId = currentSongId,
+                    isAudioPlaying = isAudioPlaying,
+                    onPlaySongs = onPlaySongs,
+                    onShareSong = onShareSong,
+                    onSearchMetadata = onSearchMetadata,
+                    onEditMetadata = onEditMetadata,
+                    onDeleteSong = onDeleteSong,
+                    onAddToPlaylist = onAddToPlaylist,
+                    isSelectionMode = isSelectionMode,
+                    selectedSongIds = selectedSongIds,
+                    onEnterSelectionMode = onEnterSelectionMode,
+                    onToggleSelection = onToggleSelection,
+                    onExitSelectionMode = onExitSelectionMode,
+                    onAddSelectedToPlaylist = onAddSelectedToPlaylist,
+                    onSelectAll = onSelectAll,
+                    onFetchLyricsForSelected = onFetchLyricsForSelected,
+                    lyricsFetchProgress = lyricsFetchProgress,
+                    sortType = sortType,
+                    isSearching = isSearching
+                )
+                1 -> AlbumListTab(albums, onShowAlbumSongs, isSearching = isSearching)
+                2 -> ArtistListTab(artists, onShowArtistSongs, isSearching = isSearching)
             }
-        },
-        label = "tab_content"
-    ) { tab ->
-        when (tab) {
-            0 -> SongListTab(
-                songs = songs,
-                currentSongId = currentSongId,
-                isAudioPlaying = isAudioPlaying,
-                onPlaySongs = onPlaySongs,
-                onShareSong = onShareSong,
-                onSearchMetadata = onSearchMetadata,
-                onEditMetadata = onEditMetadata,
-                onDeleteSong = onDeleteSong,
-                onAddToPlaylist = onAddToPlaylist,
-                isSelectionMode = isSelectionMode,
-                selectedSongIds = selectedSongIds,
-                onEnterSelectionMode = onEnterSelectionMode,
-                onToggleSelection = onToggleSelection,
-                onExitSelectionMode = onExitSelectionMode,
-                onAddSelectedToPlaylist = onAddSelectedToPlaylist,
-                onSelectAll = onSelectAll,
-                onFetchLyricsForSelected = onFetchLyricsForSelected,
-                lyricsFetchProgress = lyricsFetchProgress,
-                sortType = sortType,
-                isSearching = isSearching
-            )
-            1 -> AlbumListTab(albums, onShowAlbumSongs, isSearching = isSearching)
-            2 -> ArtistListTab(artists, onShowArtistSongs, isSearching = isSearching)
         }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(24.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0f to bgColor,
+                        0.45f to bgColor.copy(alpha = 0.72f),
+                        1f to Color.Transparent
+                    )
+                )
+        )
     }
 }
 

@@ -91,6 +91,8 @@ class MediaStoreScanner @Inject constructor(
         val albumId = col.albumId.takeIf { it >= 0 }?.let { cursor.getLong(it) } ?: -1L
         val mime = col.mime.takeIf { it >= 0 }?.let { cursor.getString(it) }.orEmpty()
         if (!AudioFileSupport.isSupportedAudio(path, mime)) return null
+        val duration = col.duration.takeIf { it >= 0 }?.let { cursor.getLong(it) } ?: 0L
+        if (duration < MIN_SONG_DURATION_MS) return null
 
         val rawTitle = col.title.takeIf { it >= 0 }?.let { cursor.getString(it) }
         val rawArtist = col.artist.takeIf { it >= 0 }?.let { cursor.getString(it) }
@@ -110,7 +112,7 @@ class MediaStoreScanner @Inject constructor(
             artist = sanitized.artist,
             album = sanitized.album,
             albumId = albumId,
-            duration = col.duration.takeIf { it >= 0 }?.let { cursor.getLong(it) } ?: 0L,
+            duration = duration,
             uri = ContentUris.withAppendedId(collection, id).toString(),
             artworkUri = albumArtUriFor(albumId),
             filePath = path,
@@ -132,5 +134,9 @@ class MediaStoreScanner @Inject constructor(
     private fun secondsToMillis(columnIndex: Int, cursor: android.database.Cursor): Long {
         val seconds = columnIndex.takeIf { it >= 0 }?.let { cursor.getLong(it) } ?: return 0L
         return seconds * 1000L
+    }
+
+    companion object {
+        const val MIN_SONG_DURATION_MS = 120_000L
     }
 }

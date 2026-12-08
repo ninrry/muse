@@ -2,6 +2,18 @@
 
 本文档记录 **Muse** 的所有重要版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.5.1] - 2026-12-08
+
+### Changed
+- **歌词页全屏一体沉浸**：移除 `LyricsView` 上下两块不透明背景色渐变遮罩，改为对歌词列表应用 `CompositingStrategy.Offscreen` + `BlendMode.DstIn` 真透明 Alpha 羽化，彻底消除三段式背景分区
+- **曲库列表顶部平滑渐隐**：在 `LibraryContent` 顶部增加 `24.dp` 背景羽化遮罩并微调顶部留白，滚动时顶部条目柔和渐隐，告别生硬截断
+- **曲库过滤低于 2 分钟短音频**：在 `MediaStoreScanner` 与 `SongRepository`（查询、游标、物理兜底与数据库加载自愈）统一过滤 `< 120_000ms` 音频
+- **有声书导入仅显示 ZIP 文件**：`ReadAlongShelfCard` 文件选择器 MIME 过滤收紧为 `application/zip` 与 `application/x-zip-compressed`
+
+### Fixed
+- **修复关于页版本号硬编码**：`SettingsScreen` 动态读取 `PackageInfo.versionName` 替代写死的 `1.4.2`
+- **修复深色模式播放页时间与切歌图标变黑**：为 `PlayerScreen` 透明 `Scaffold` 显式设置 `contentColor = onBackground`，并为进度时间与上一曲/下一曲图标绑定语义前景色
+
 ## [1.5.0] - 2026-12-08
 
 ### Added

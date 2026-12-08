@@ -641,13 +641,20 @@ private fun AboutSection() {
                 )
             }
             Spacer(Modifier.width(AppSpacing.md))
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val appVersion = remember(context) {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                }.getOrNull().orEmpty().ifBlank { "1.5.0" }
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     stringResource(R.string.settings_app_name),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
                 Text(
-                    stringResource(R.string.settings_app_version),
+                    stringResource(R.string.settings_app_version, appVersion),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

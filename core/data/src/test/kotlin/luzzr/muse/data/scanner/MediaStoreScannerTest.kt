@@ -45,7 +45,30 @@ class MediaStoreScannerTest {
         assertEquals("M4A/AAC", songs.single().codec)
     }
 
-    private fun MatrixCursor.addMediaRow(id: Long, path: String, mime: String) {
+    @Test
+    fun `readSongsFromCursor filters audio shorter than two minutes`() {
+        val cursor = MatrixCursor(scanner.projection).apply {
+            addMediaRow(
+                id = 3L,
+                path = "/storage/emulated/0/Music/short.mp3",
+                mime = "audio/mpeg",
+                durationMs = 119_999L
+            )
+            addMediaRow(
+                id = 4L,
+                path = "/storage/emulated/0/Music/exact_two_min.mp3",
+                mime = "audio/mpeg",
+                durationMs = 120_000L
+            )
+        }
+
+        val songs = cursor.use { scanner.readSongsFromCursor(it) }
+
+        assertEquals(1, songs.size)
+        assertEquals(4L, songs.single().id)
+    }
+
+    private fun MatrixCursor.addMediaRow(id: Long, path: String, mime: String, durationMs: Long = 180_000L) {
         addRow(
             arrayOf<Any?>(
                 id,
@@ -53,7 +76,7 @@ class MediaStoreScannerTest {
                 "歌手",
                 "专辑",
                 10L,
-                180_000L,
+                durationMs,
                 path,
                 mime,
                 1,
