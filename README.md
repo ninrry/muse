@@ -1,5 +1,10 @@
 # Muse
 
+[![Android CI](https://github.com/ninrry/muse/actions/workflows/ci.yml/badge.svg)](https://github.com/ninrry/muse/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ninrry/muse?label=Release)](https://github.com/ninrry/muse/releases/latest)
+[![License](https://img.shields.io/github/license/ninrry/muse)](LICENSE)
+![Android](https://img.shields.io/badge/Android-9.0%2B%20(API%2028)-3DDC84?logo=android&logoColor=white)
+
 一款面向本地媒体库的 Android 应用：既是音乐播放器，也是一套支持音频与文字同步的有声书阅读器。
 
 Muse 使用 Jetpack Compose 构建界面，以 Media3 驱动后台播放，并通过 ReadAlong 将 EPUB、章节音频和对齐时间轴组织在同一个阅读体验中。
@@ -8,7 +13,8 @@ Muse 使用 Jetpack Compose 构建界面，以 Media3 驱动后台播放，并�
 
 | 版本 | 日期 | 下载 |
 | --- | --- | --- |
-| v1.4.2 | 2026-08-25 | [arm64 真机版](https://github.com/ninrry/muse/releases/download/v1.4.2/Muse_v1.4.2_arm64.apk)  |
+| v1.5.0 | 2026-12-08 | [arm64 真机版](https://github.com/ninrry/muse/releases/download/v1.5.0/Muse_v1.5.0_arm64.apk) · [通用全架构版](https://github.com/ninrry/muse/releases/download/v1.5.0/Muse_v1.5.0_universal.apk) |
+| v1.4.2 | 2026-08-25 | [arm64 真机版](https://github.com/ninrry/muse/releases/download/v1.4.2/Muse_v1.4.2_arm64.apk) |
 
 ## 功能概览
 
@@ -129,7 +135,8 @@ gradle :app:assembleDebug
 构建产物位于：
 
 ```text
-app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+app/build/outputs/apk/debug/app-x86_64-debug.apk
 ```
 
 ### Release APK
@@ -183,6 +190,7 @@ gradle connectedDebugAndroidTest
 
 ## 开发文档
 
+- [CHANGELOG.md](CHANGELOG.md)：完整版本更新日志
 - [AGENTS.md](AGENTS.md)：协作路由、STOP-GATE 规范与分层验证基线
 - [docs/status.md](docs/status.md)：当前项目热快照与近期变更
 - [docs/spec.md](docs/spec.md)：模块分层、双通道播放状态机与业务边界

@@ -91,20 +91,21 @@ MuseScaffold（边缘延展画布 + 悬浮胶囊底栏 + 吸附式 MiniPlayer）
 │  └─ playlist/{playlistId}（Push 页面）— 顶栏 + 封面摘要头 + 播放/随机双行动钮 + 歌单曲目流
 │     ├─ EditPlaylistDialog / DeletePlaylistDialog（AlertDialog）
 │     └─ 歌曲溢出菜单（DropdownMenu）
-├─ library（Tab 水平滑动）— 胶囊分段(歌曲/专辑/艺术家) + 排序/搜索栏 + A-Z 索引流 / 双栏详情面板
-│  ├─ MuseSelectionDock（底部多选坞）→ AddToPlaylistDialog（AlertDialog）
+├─ library（Tab 水平滑动）— 单行顶栏(胶囊分段 歌曲/专辑/艺术家 + 48dp 搜索胶囊水平优雅展开) + 合并二级条(歌曲计数 tnum + 排序胶囊) + A-Z 索引流 / 双栏详情面板
+│  ├─ MuseSelectionDock（底部多选坞，激活时互斥隐藏悬浮底栏）→ AddToPlaylistDialog（AlertDialog）
 │  ├─ SongListSheet（MuseBottomSheet，紧凑屏专辑/艺人曲目单）
 │  ├─ MetadataEditDialog / SearchTermsDialog / DeleteSongDialog / StoragePermissionDialog（Dialog）
 │  └─ MetadataResultSheet（MuseBottomSheet）
 ├─ audiobook（Tab 水平滑动，可由设置隐藏）— 书架顶栏 + 2列以上自适应封面网格(导入卡 + 极简莫奈进度条)
 │  ├─ ImportChooserSheet / 排序Sheet（MuseBottomSheet） & DeleteBookDialog（MuseAlertDialog）
-│  └─ readalong/{bookId}（全屏沉浸 Push，隐藏底栏/MiniPlayer）— 显隐式顶栏 + WebView 正文 + 底部控制栏
+│  └─ readalong/{bookId}（全屏沉浸 Push，隐藏底栏/MiniPlayer）— 显隐式极简顶栏(目录/排版设置/更多含搜索与书签) + WebView 正文 + 5钮对称底部控制栏(-10s/上章/播停/下章/+10s)
 │     ├─ TableOfContents / ReaderSettingsSheet / SearchSheet / AnnotationsSheet / BookmarksSheet / SleepTimerSheet（MuseBottomSheet）
-│     └─ AnnotationComposerDialog（MuseAlertDialog） & 更多操作菜单（DropdownMenu）
-├─ settings（Tab 水平滑动）— 4分区高聚合卡片(外观、媒体扫描/权限展开卡、听歌/伴读双Tab仪表盘+体检、关于)
+│     └─ AnnotationComposerDialog（MuseAlertDialog） & ReadAlongMoreMenu（DropdownMenu）
+├─ settings（Tab 水平滑动）— 精简顶栏(无副标题) + 4分区高聚合卡片(外观、媒体扫描/权限展开卡、听歌/伴读双Tab仪表盘+体检、关于)
 │  └─ ThemeSelectionDialog（AlertDialog） & AudioHealthDialog（AlertDialog）
-└─ player（底部垂直滑入沉浸页，隐藏底栏/MiniPlayer）— TopBar(封面/歌词切换+队列) + 主焦点(自适应专辑封面 / 景深卡拉OK歌词+校正条) + 播放控制与进度条
+└─ player（底部垂直滑入沉浸页，隐藏底栏/MiniPlayer）— 极简 TopBar(收起 + 双点指示/紧凑歌名 + ··· 更多含定时/抓歌词/校正) + 低饱和氛围光晕与点击切换歌词封面(0.92f 呼吸缩放) / 零干扰沉浸景深歌词 + 5钮对称播控含播放队列
    ├─ player/queue / QueueBottomSheet（MuseBottomSheet）
+   ├─ PlayerMoreSheet（MuseBottomSheet，收纳定时关闭/抓歌词/歌词校正）
    ├─ LyricsResultSheet（MuseBottomSheet，含本地 LRC 选择与在线候选）
    └─ SleepTimerDialog（MuseAlertDialog）
 ```
@@ -136,7 +137,7 @@ MuseScaffold（边缘延展画布 + 悬浮胶囊底栏 + 吸附式 MiniPlayer）
 - **手势与热区**：全部可点击组件热区须 `≥ 48.dp`（高于 `44.dp` 底线）。曲库长按歌曲进入 `MuseSelectionDock` 多选；阅读器单击切换控制栏、长按文本触发批注或跳转音频；A–Z 索引条与进度条支持连续拖拽并伴随 `HapticUtil.performTick`。
 - **120Hz 动效规范（`AnimationSpecs.kt`）**：
   - 标准时长：`micro = 40ms`、`short = 90ms`、`medium1 = 180ms`、`medium2 = 280ms`、`long1 = 320ms`、`long2 = 380ms`、`long3 = 460ms`。
-  - 曲线与弹簧：进入使用 `Standard / EmphasizedDecelerate`，退出使用 `Accelerate`（时长短于进入）；按压使用 `pressScale`（`damping = 0.85f, stiffness = 800f`）；歌词动效（`MotionLyrics`）含行聚焦缩放（`0.86f`）、景深透明（`0.9f`）及 `50ms` 线性逐字填色。
+  - 曲线与弹簧：进入使用 `Standard / EmphasizedDecelerate`，退出使用 `Accelerate`（时长短于进入）；按压使用 `pressScale`（`damping = 0.85f, stiffness = 800f`）；曲库搜索胶囊使用 `AnimatedContent` 水平展开/收起；播放页含低饱和双光晕氛围画布与封面呼吸缩放（暂停 `0.92f` / 播放 `1.0f`）；歌词动效（`MotionLyrics`）含 API 31+ 距离阶梯景深模糊（`1/2/3.dp`，拖拽浏览瞬时清零）、活跃行 `-2.dp` 上浮与软边渐变卡拉 OK 逐字扫光。
   - 动效仅指示空间方位（Tab 左右横滑、播放器底部垂滑、阅读器上下抽屉）与状态反馈，禁无意义晃动；通过 `ProvideReduceMotion` / `LocalReduceMotion` 响应系统减弱动效，退化为 `None` / `snap()`。
 
 ## 7. 文案与信息密度规范（UX Copywriting）
@@ -156,5 +157,3 @@ MuseScaffold（边缘延展画布 + 悬浮胶囊底栏 + 吸附式 MiniPlayer）
 - **端侧渲染限制**：HTML 原型严禁使用目标端 Compose 不还原或高开销特性（禁 `backdrop-filter: blur()` 重高斯毛玻璃、多层弥散阴影、外链 Web 字体、复杂 `clip-path` 与纯 CSS Ripple）。
 - **原型要求**：输出至 `docs/design/prototypes/_active/YYYYMMDD_<模块>_v<N>.html`，单文件内联 CSS/JS/SVG/Mock，角落内置 `Normal / Empty / Loading / Error / Long-Text` 切换条。提交审批前须确认：①无卡片套娃与粗边框 ②标题上疏下密且列表留有 `space-tail` ③`MuseIcons`/圆角/字阶严格对齐 ④文案未超红线 ⑤CSS 特性可在 Compose 无损还原。
 - **裂变预案**：本文件达 `300` 行上限时禁追加，须按职责裂变为 `docs/design/01_foundations.md`、`02_screens.md`、`03_components.md`、`04_motion_copy.md` 并建立三列 `docs/design/INDEX.md`，提请同步 `AGENTS.md` 路由表。
-_copy.md` 并建立三列 `docs/design/INDEX.md`，提请同步 `AGENTS.md` 路由表。
-�禁追加，须按职责裂变为 `docs/design/01_foundations.md`、`02_screens.md`、`03_components.md`、`04_motion_copy.md` 并建立三列 `docs/design/INDEX.md`，提请同步 `AGENTS.md` 路由表。
